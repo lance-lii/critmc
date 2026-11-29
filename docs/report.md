@@ -416,7 +416,7 @@ autocorrelation times come from the Γ-method and are converted to sweeps
 
 | algorithm | z_int (energy) | z_int (m²) | literature |
 |---|---|---|---|
-| Metropolis | 1.80(2) | 2.12(3) | 2.1667(5) (Nightingale & Blöte 1996) |
+| Metropolis | 1.80(2) | 2.12(3) | 2.1667(5) (Nightingale & Blöte 2000) |
 | Heat bath | 1.90(3) | 2.18(5) | 2.17 (same dynamic class, model A) |
 | Swendsen–Wang | 0.29(1) | 0.22(1) | ≈ 0.25 (Coddington & Baillie 1992) |
 | Wolff | 0.28(1) | 0.16(1) | ≈ 0.25 (Coddington & Baillie 1992) |
@@ -829,7 +829,7 @@ campaign resumes where it stopped.
 * H. G. Katzgraber, M. Körner, A. P. Young, *Phys. Rev. B* **73**, 224432 (2006).
 * B. Kaufman, *Phys. Rev.* **76**, 1232 (1949).
 * F. Kos, D. Poland, D. Simmons-Duffin, A. Vichi, *JHEP* **08**, 036 (2016).
-* M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. Lett.* **76**, 4548 (1996).
+* M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. Lett.* **76**, 4548 (1996); *Phys. Rev. B* **62**, 1089 (2000).
 * L. Onsager, *Phys. Rev.* **65**, 117 (1944).
 * M. R. Shirts, J. D. Chodera, *J. Chem. Phys.* **129**, 124105 (2008).
 * F. Wang, D. P. Landau, *Phys. Rev. Lett.* **86**, 2050 (2001).
