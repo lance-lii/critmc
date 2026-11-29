@@ -26,10 +26,10 @@ import numpy as np
 
 from . import __version__
 from .lattice import make_lattice
-from .models import ON, Ising, Potts
+from .models import J1J2, ON, Ising, Potts
 from .sim import Simulation, TimeSeries
 
-MODEL_OPTIONS = {"field": "ising", "q": "potts", "n": "on"}
+MODEL_OPTIONS = {"field": "ising", "q": "potts", "n": "on", "g": "j1j2"}
 """Options of ``simulate`` that only one model reads, and that model."""
 
 
@@ -92,6 +92,10 @@ def _check_model_options(args, parser: argparse.ArgumentParser) -> None:
 
 
 def _model(args):
+    if args.model == "j1j2":
+        if args.lattice != "square":
+            raise ValueError(f"--model j1j2 needs --lattice square, not {args.lattice}")
+        return J1J2(args.L, 0.0 if args.g is None else args.g)
     lat = make_lattice(args.lattice, args.L)
     if args.model == "ising":
         return Ising(lat, h=0.0 if args.field is None else args.field)
@@ -130,7 +134,11 @@ def _summary(ts: TimeSeries, out=None) -> None:
         ups = gamma_method(np.column_stack([sc, ss2]), lambda a: (a[0] - beta * a[1]) / n)
         rows.append(("Upsilon", format_value(ups.value, ups.error), f"{ups.tau_int:.2f}"))
     meta = ts.meta
-    name = {"on": f"O({meta.get('n')})", "potts": f"Potts(q={meta.get('q')})"}.get(
+    name = {
+        "on": f"O({meta.get('n')})",
+        "potts": f"Potts(q={meta.get('q')})",
+        "j1j2": f"J1-J2(g={meta.get('g')})",
+    }.get(
         meta["model"], meta["model"].capitalize()
     )
     print(
@@ -240,7 +248,7 @@ def cmd_info(args) -> int:
         f"critmc {__version__}  (numpy {np.__version__}, scipy {scipy.__version__}, "
         f"numba {numba.__version__})"
     )
-    print("models: ising, potts, xy, heisenberg (O(n)), Edwards-Anderson spin glass")
+    print("models: ising, potts, xy, heisenberg (O(n)), j1j2, Edwards-Anderson spin glass")
     print("updates:", ", ".join(sorted({*Ising.updates, *Potts.updates, *ON.updates})))
     return 0
 
@@ -251,7 +259,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("simulate", help="run a single Markov chain")
-    s.add_argument("--model", default="ising", choices=["ising", "potts", "xy", "heisenberg", "on"])
+    s.add_argument(
+        "--model", default="ising", choices=["ising", "potts", "xy", "heisenberg", "on", "j1j2"]
+    )
     s.add_argument(
         "--lattice", default="square", choices=["chain", "square", "cubic", "triangular"]
     )
@@ -259,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--q", type=int, help="Potts states (--model potts, default 3)")
     s.add_argument("--n", type=int, help="O(n) components (--model on, default 2)")
     s.add_argument("--field", type=_number, help="magnetic field (--model ising, default 0)")
+    s.add_argument("--g", type=_number, help="J2 / |J1| (--model j1j2, default 0)")
     temp = s.add_mutually_exclusive_group()
     temp.add_argument("--T", type=_positive, help="temperature, positive")
     temp.add_argument(

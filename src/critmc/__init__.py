@@ -12,8 +12,17 @@ The package is organised in layers:
   analysis, histogram reweighting and finite-size scaling.
 """
 
-from .lattice import Lattice, chain, cubic, hypercubic, make_lattice, square, triangular
-from .models import ON, XY, Heisenberg, Ising, Model, Potts, build_model
+from .lattice import (
+    Lattice,
+    chain,
+    cubic,
+    hypercubic,
+    make_lattice,
+    square,
+    square_nnn,
+    triangular,
+)
+from .models import J1J2, ON, XY, Heisenberg, Ising, Model, Potts, build_model
 from .rng import make_rng, spawn_rngs
 from .sim import Simulation, TimeSeries
 
@@ -26,6 +35,7 @@ __all__ = [
     "cubic",
     "triangular",
     "hypercubic",
+    "square_nnn",
     "make_lattice",
     "Model",
     "Ising",
@@ -33,6 +43,7 @@ __all__ = [
     "ON",
     "XY",
     "Heisenberg",
+    "J1J2",
     "build_model",
     "Simulation",
     "TimeSeries",

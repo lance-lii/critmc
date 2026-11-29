@@ -33,6 +33,8 @@ __all__ = [
     "MultiHistogram",
     "canonical_observables",
     "observables_from_weights",
+    "binder_ratio",
+    "energy_cumulant",
     "kish_ess",
 ]
 
@@ -154,6 +156,41 @@ def observables_from_weights(
         "dlogm2": lambda: me() - be() / b(),
     }
     return {k: estimators[k]() for k in (estimators if keys is None else keys)}
+
+
+def _average(x, weights) -> float:
+    x = np.asarray(x, dtype=np.float64)
+    return float(np.mean(x) if weights is None else np.asarray(weights) @ x)
+
+
+def binder_ratio(m2, m4, n_components: int = 1, weights=None) -> float:
+    """Binder ratio ``U = [(n + 2) - n <m^4> / <m^2>^2] / 2`` of an ``n``-component order parameter.
+
+    ``m2``, ``m4`` are samples of ``|m|^2`` and ``|m|^4`` (or their means), averaged
+    plainly or with normalised ``weights`` (e.g. :meth:`Reweighter.weights`).
+    ``U = 1`` in an ordered phase and ``U = 0`` for Gaussian ``n``-component
+    fluctuations.  ``n = 2`` is the stripe ratio ``U = 2 (1 - <m^4> / (2 <m^2>^2))``
+    of the J1-J2 model [Li & Jiang, PTEP 2024, 053A06]; for ``n = 1`` it is 3/2
+    times the cumulant ``U = 1 - <m^4> / (3 <m^2>^2)`` of :func:`canonical_observables`.
+    Errors: pass it to :func:`critmc.stats.jackknife`, or call it on the primary
+    means inside :func:`critmc.stats.gamma_method`.
+    """
+    n = int(n_components)
+    if n < 1:
+        raise ValueError(f"n_components must be at least 1, got {n_components}")
+    ratio = _average(m4, weights) / _average(m2, weights) ** 2
+    return 0.5 * ((n + 2) - n * ratio)
+
+
+def energy_cumulant(energy, weights=None) -> float:
+    """Energy cumulant ``V = 1 - <E^4> / (3 <E^2>^2)`` of energy samples.
+
+    Tends to 2/3 away from a first-order transition and has a minimum below 2/3
+    at a first-order transition [Challa, Landau & Binder, PRB 34, 1841 (1986)].
+    ``V`` is scale invariant, so total or per-site energies give the same value.
+    """
+    e2 = np.asarray(energy, dtype=np.float64) ** 2
+    return 1.0 - _average(e2 * e2, weights) / (3.0 * _average(e2, weights) ** 2)
 
 
 class MultiHistogram:
