@@ -1,0 +1,10 @@
+{
+  "name": "smoke",
+  "comment": "tiny smoke test of experiments/e13_j1j2.py (used by tests/test_e13_j1j2.py); seconds, not physics",
+  "seed": 20261129,
+  "updates": "heatbath",
+  "tasks": [
+    {"g": 0.62, "L": 4, "T": [0.95, 1.05, 1.15], "therm": 200, "sweeps": 4000, "every": 2},
+    {"g": 0.62, "L": 8, "T": [0.95, 1.05, 1.15], "therm": 200, "sweeps": 4000, "every": 2}
+  ]
+}
