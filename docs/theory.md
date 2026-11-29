@@ -520,6 +520,7 @@ drift as $T^*(L) = T_\text{BKT} + a/(\ln L)^2$.
 * N. Madras, A. D. Sokal, *J. Stat. Phys.* **50**, 109 (1988) — automatic windowing.
 * D. R. Nelson, J. M. Kosterlitz, *Phys. Rev. Lett.* **39**, 1201 (1977) — universal jump.
 * M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. Lett.* **76**, 4548 (1996) — Metropolis z.
+* M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. B* **62**, 1089 (2000) — z = 2.1667(5).
 * L. Onsager, *Phys. Rev.* **65**, 117 (1944).
 * D. N. Politis, J. P. Romano, *J. Amer. Statist. Assoc.* **89**, 1303 (1994) — stationary bootstrap.
 * B. J. Schulz, K. Binder, M. Müller, D. P. Landau, *Phys. Rev. E* **67**, 067102 (2003).

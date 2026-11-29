@@ -40,7 +40,7 @@ REFERENCES: dict[str, dict[str, Reference]] = {
             1.0 - 1.0 / (3.0 * 0.856216), 1e-6, "Kamieniarz & Bloete, J. Phys. A 26, 201 (1993)"
         ),
         "c_amplitude": Reference(8.0 * _KC_2D**2 / np.pi, 0.0, "exact (Ferdinand & Fisher 1969)"),
-        "z_metropolis": Reference(2.1667, 0.0005, "Nightingale & Bloete, PRL 76, 4548 (1996)"),
+        "z_metropolis": Reference(2.1667, 0.0005, "Nightingale & Bloete, PRB 62, 1089 (2000)"),
         "z_wolff": Reference(0.25, 0.01, "Coddington & Baillie, PRL 68, 962 (1992)"),
         "z_sw": Reference(0.25, 0.01, "Coddington & Baillie, PRL 68, 962 (1992)"),
     },
