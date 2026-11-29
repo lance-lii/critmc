@@ -10,6 +10,8 @@ Conventions (``J = k_B = 1`` throughout):
 * Ising   ``H = -sum_<ij> s_i s_j - h sum_i s_i``
 * Potts   ``H = -sum_<ij> delta(s_i, s_j)``
 * O(n)    ``H = -sum_<ij> S_i . S_j``
+* J1-J2   ``H = J1 sum_<ij> s_i s_j + J2 sum_<<ij>> s_i s_j`` (note ``+J``: the
+  default ``J1 = -1`` is ferromagnetic; ``<<ij>>`` are diagonal neighbours)
 """
 
 from __future__ import annotations
@@ -21,12 +23,23 @@ from typing import Any
 import numpy as np
 
 from .kernels import ising as k_ising
+from .kernels import j1j2 as k_j1j2
 from .kernels import on as k_on
 from .kernels import potts as k_potts
 from .kernels.common import N_AUX, Workspace
-from .lattice import Lattice, make_lattice
+from .lattice import Lattice, make_lattice, square_nnn
 
-__all__ = ["Model", "Ising", "Potts", "ON", "XY", "Heisenberg", "build_model", "derive"]
+__all__ = [
+    "Model",
+    "Ising",
+    "Potts",
+    "ON",
+    "XY",
+    "Heisenberg",
+    "J1J2",
+    "build_model",
+    "derive",
+]
 
 
 class Model(ABC):
@@ -336,10 +349,133 @@ def Heisenberg(lattice: Lattice) -> ON:
     return ON(lattice, 3)
 
 
+class J1J2(Model):
+    """Frustrated J1-J2 Ising model on an ``L x L`` square torus.
+
+    ``H = J1 A + J2 B`` with ``A = sum_<ij> s_i s_j`` over nearest and
+    ``B = sum_<<ij>> s_i s_j`` over diagonal next-nearest neighbours, as in
+    Jin, Sen & Sandvik, PRL 108, 045702 (2012) and Li & Jiang, PTEP 2024,
+    053A06, eq. (1).  ``J1 = -1`` (ferromagnetic, the default) and
+    ``J2 = g |J1|``; ``g = 0`` is exactly ``Ising(square(L))``.  For ``g > 1/2``
+    the ground state is the columnar stripe state, ordered in the stripe
+    magnetisations ``Mx = sum_i (-1)^x_i s_i`` and ``My = sum_i (-1)^y_i s_i``.
+
+    Every measurement records ``A`` and ``B`` separately, so a run can be
+    reweighted in ``beta`` and in ``g`` (``E = J1 A + g |J1| B``).
+    """
+
+    kind = "j1j2"
+    updates = ("metropolis", "metropolis-random", "heatbath")
+
+    def __init__(self, L: int, g: float, J1: float = -1.0):
+        lattice, self.nbr2, self.bonds2 = square_nnn(L)
+        super().__init__(lattice)
+        self.g = float(g)
+        self.J1 = float(J1)
+        if not (math.isfinite(self.g) and math.isfinite(self.J1)) or self.J1 == 0.0:
+            raise ValueError(f"need finite g and a finite, nonzero J1, got g={g}, J1={J1}")
+        self.J2 = self.g * abs(self.J1)
+        sign = lambda c: (1 - 2 * (c % 2)).astype(np.int64)  # noqa: E731
+        self.px = sign(lattice.coords[:, 0])
+        self.py = sign(lattice.coords[:, 1])
+
+    def check_updates(self, names: list[str]) -> None:
+        """Typewriter Metropolis alone is rejected at ``g = 0``, where it is reducible.
+
+        At ``g = 0`` (the plain Ising model) the staircase states
+        ``s = +1 iff x - y > 0`` (coordinates counted from the first site of
+        the sweep) and their relatives see ``dE <= 0`` at every visit, so each
+        sweep flips every spin and the chain cycles ``s <-> -s`` for ever (32
+        closed two-cycles on 4 x 4; such cycles exist for every even L checked,
+        4 to 32).  For ``g != 0`` an exact reachability analysis of all 2^16
+        states shows typewriter Metropolis is irreducible on 4 x 4 for every sign
+        pattern of ``dE`` (including the rational ``g = 1/2, 1, 2`` with nonzero
+        ``dE = 0`` moves).  Random-order Metropolis and heat bath are irreducible
+        and are the recommended updates.
+        """
+        super().check_updates(names)
+        if self.g == 0.0 and set(names) == {"metropolis"}:
+            raise ValueError(
+                "sequential 'metropolis' alone is not ergodic for the J1-J2 model at g = 0; "
+                "use 'metropolis-random' or 'heatbath'"
+            )
+
+    def initial_state(self, start, rng):
+        n = self.n_sites
+        if start == "random":
+            return (2 * rng.integers(0, 2, size=n) - 1).astype(np.int8)
+        if start in ("ordered", "up"):
+            return np.ones(n, dtype=np.int8)
+        if start == "down":
+            return -np.ones(n, dtype=np.int8)
+        if start == "stripe":  # columnar ground state for g > 1/2, s = (-1)^x
+            return self.px.astype(np.int8)
+        raise ValueError(f"unknown start {start!r}")
+
+    def bond_sums(self, state: np.ndarray) -> tuple[int, int]:
+        """``(A, B)``: nearest- and next-nearest-neighbour bond sums of ``state``."""
+        lat = self.lattice
+        return int(k_j1j2.bond_sum(state, lat.bonds)), int(k_j1j2.bond_sum(state, self.bonds2))
+
+    def energy(self, state):
+        a, b = self.bond_sums(state)
+        return self.J1 * a + self.J2 * b
+
+    def begin(self, state):
+        a, b = self.bond_sums(state)
+        m, mx, my = k_j1j2.magnetizations(state, self.px, self.py)
+        return {"A": a, "B": b, "M": int(m), "Mx": int(mx), "My": int(my)}
+
+    def advance(self, state, running, beta, rng, schedule, n_meas, ws):
+        out = {k: np.empty(n_meas, dtype=np.int64) for k in ("A", "B", "M", "Mx", "My")}
+        aux = np.zeros((n_meas, N_AUX), dtype=np.int64)
+        new = k_j1j2.run(
+            state,
+            self.lattice.nbr,
+            self.nbr2,
+            self.px,
+            self.py,
+            float(beta),
+            self.J1,
+            self.J2,
+            rng,
+            schedule,
+            n_meas,
+            running["A"],
+            running["B"],
+            running["M"],
+            running["Mx"],
+            running["My"],
+            out["A"],
+            out["B"],
+            out["M"],
+            out["Mx"],
+            out["My"],
+            aux,
+        )
+        for key, value in zip(("A", "B", "M", "Mx", "My"), new):
+            running[key] = int(value)
+        energy = self.J1 * out["A"] + self.J2 * out["B"]
+        return {"E": energy, **out, "aux": aux}
+
+    def spec(self):
+        return {**super().spec(), "g": self.g, "J1": self.J1}
+
+    def meta(self):
+        return {**super().meta(), "J2": self.J2, "n_bonds2": int(self.bonds2.shape[0])}
+
+    def __repr__(self) -> str:
+        return f"J1J2(L={self.lattice.L}, g={self.g}, J1={self.J1})"
+
+
 def build_model(spec: dict[str, Any]) -> Model:
     """Inverse of :meth:`Model.spec`."""
-    lattice = make_lattice(spec["lattice"], int(spec["L"]))
     kind = spec["model"]
+    if kind == "j1j2":  # builds its own square torus with diagonal neighbours
+        if spec.get("lattice", "square") != "square":
+            raise ValueError(f"the J1-J2 model needs the square lattice, not {spec['lattice']!r}")
+        return J1J2(int(spec["L"]), float(spec["g"]), J1=float(spec.get("J1", -1.0)))
+    lattice = make_lattice(spec["lattice"], int(spec["L"]))
     if kind == "ising":
         return Ising(lattice, h=float(spec.get("h", 0.0)))
     if kind == "potts":
@@ -353,7 +489,10 @@ def derive(raw: dict[str, np.ndarray], meta: dict[str, Any]) -> dict[str, np.nda
     """Per-site observables from raw measurement streams.
 
     Returns ``e`` (energy per site), ``absm``, ``m2``, ``m4`` (powers of the order
-    parameter per site) and, for the Ising model, the signed ``m``.
+    parameter per site) and, for the Ising model, the signed ``m``.  For the
+    J1-J2 model the order parameter is the stripe magnetisation,
+    ``m2 = (Mx^2 + My^2) / N^2``, with components ``mx``, ``my``; ``m`` is the
+    uniform magnetisation and ``a``, ``b`` are the bond sums ``A``, ``B`` per site.
     """
     n = float(meta["N"])
     kind = meta["model"]
@@ -371,6 +510,13 @@ def derive(raw: dict[str, np.ndarray], meta: dict[str, Any]) -> dict[str, np.nda
     elif kind == "on":
         mv = raw["M"] / n
         out["m2"] = np.sum(mv * mv, axis=1)
+    elif kind == "j1j2":
+        out["a"] = raw["A"] / n
+        out["b"] = raw["B"] / n
+        out["m"] = raw["M"] / n
+        out["mx"] = raw["Mx"] / n
+        out["my"] = raw["My"] / n
+        out["m2"] = out["mx"] ** 2 + out["my"] ** 2
     else:
         raise ValueError(f"unknown model kind {kind!r}")
     out["absm"] = np.sqrt(out["m2"])

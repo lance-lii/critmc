@@ -44,7 +44,7 @@ that *fail* and why, is in [`docs/report.md`](docs/report.md).
 | layer | modules | contents |
 |---|---|---|
 | geometry | `lattice` | chain, square, triangular, cubic, hypercubic tori; neighbour tables in forward/backward pair form |
-| models & kernels | `models`, `kernels/*` | Ising (with field), q-state Potts, O(n) vector models, Edwards–Anderson; Metropolis, heat bath (incl. von Mises and Heisenberg), over-relaxation, Wolff and Swendsen–Wang (incl. O(n) embedding) |
+| models & kernels | `models`, `kernels/*` | Ising (with field), q-state Potts, O(n) vector models, frustrated J1–J2 Ising (stripe order), Edwards–Anderson; Metropolis, heat bath (incl. von Mises and Heisenberg), over-relaxation, Wolff and Swendsen–Wang (incl. O(n) embedding) |
 | Markov-chain drivers | `sim`, `flathist`, `glass`, `runner` | canonical chains with update schedules and auto-tuning; Wang–Landau with the 1/t refinement; multicanonical sampling; parallel tempering with round-trip and feedback diagnostics; parallel, resumable batch execution |
 | exact results | `exact/*` | Onsager; Kaufman's finite-torus partition function with analytic derivatives; **exact integer density of states by complex-temperature evaluation + arbitrary-precision FFT**; Fisher zeros; Potts self-duality and Baxter's latent heat; O(n) rings by transfer operators; brute-force enumeration |
 | statistics | `stats/*` | FFT autocorrelation, Madras–Sokal windowing, **Wolff's Γ-method** for derived quantities, Flyvbjerg–Petersen blocking with Jonsson's automatic plateau test, jackknife (incl. independent data sets), i.i.d./block/stationary bootstrap with BCa intervals |

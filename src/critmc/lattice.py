@@ -20,7 +20,16 @@ from math import prod
 
 import numpy as np
 
-__all__ = ["Lattice", "hypercubic", "chain", "square", "cubic", "triangular", "make_lattice"]
+__all__ = [
+    "Lattice",
+    "hypercubic",
+    "chain",
+    "square",
+    "cubic",
+    "triangular",
+    "make_lattice",
+    "square_nnn",
+]
 
 
 @dataclass(frozen=True, eq=False)
@@ -203,6 +212,34 @@ def triangular(L: int, M: int | None = None) -> Lattice:
         primitive=primitive,
         sublattice=None,
     )
+
+
+def square_nnn(L: int) -> tuple[Lattice, np.ndarray, np.ndarray]:
+    """``L x L`` square torus together with its next-nearest (diagonal) neighbours.
+
+    Returns ``(lattice, nbr2, bonds2)``: ``lattice = square(L)`` holds the
+    nearest neighbours as usual; ``nbr2`` is the ``(N, 4)`` diagonal neighbour
+    table in the same opposite-pair form (columns ``+(1, 1)``, ``-(1, 1)``,
+    ``+(1, -1)``, ``-(1, -1)``, so column ``k ^ 1`` is opposite to ``k``) and
+    ``bonds2`` the ``(2N, 2)`` diagonal bond list built from the forward
+    columns 0 and 2, every bond once.
+
+    ``L`` must be even and at least 4: for ``L = 2`` all four diagonal
+    neighbours are the same site (doubled bonds), and an odd ``L`` frustrates
+    the stripe sign pattern ``(-1)^x`` across the periodic boundary.
+    """
+    L = int(L)
+    if L < 4 or L % 2:
+        raise ValueError(f"the J1-J2 square torus needs an even L >= 4, got L = {L}")
+    lattice = square(L)
+    x = lattice.coords[:, 0]
+    y = lattice.coords[:, 1]
+    nbr2 = np.empty((lattice.n_sites, 4), dtype=np.int64)
+    for col, (dx, dy) in enumerate(((1, 1), (-1, -1), (1, -1), (-1, 1))):
+        nbr2[:, col] = np.ravel_multi_index(((x + dx) % L, (y + dy) % L), (L, L), order="F")
+    sites = np.arange(lattice.n_sites, dtype=np.int64)
+    bonds2 = np.concatenate([np.stack([sites, nbr2[:, c]], axis=1) for c in (0, 2)])
+    return lattice, nbr2, bonds2
 
 
 _BUILDERS = {

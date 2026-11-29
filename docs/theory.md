@@ -22,6 +22,7 @@ All models live on periodic lattices described by a neighbour table (see
 | $q$-state Potts | $s_i \in \{0,\dots,q-1\}$ | $H = -\sum_{\langle ij\rangle}\delta_{s_i s_j}$ |
 | O($n$) vector | $\mathbf S_i \in S^{n-1}$ | $H = -\sum_{\langle ij\rangle}\mathbf S_i\cdot\mathbf S_j$ |
 | Edwards–Anderson | $s_i \in \{-1,+1\}$ | $H = -\sum_{\langle ij\rangle} J_{ij}s_i s_j$, $J_{ij}\sim\mathcal N(0,1)$ |
+| J1–J2 Ising | $s_i \in \{-1,+1\}$ | $H = J_1\sum_{\langle ij\rangle}s_is_j + J_2\sum_{\langle\langle ij\rangle\rangle}s_is_j$ (§1.1) |
 
 $n = 2$ is the XY model and $n = 3$ the classical Heisenberg model. The
 2-state Potts model is the Ising model with $K_\text{Ising} = K_\text{Potts}/2$,
@@ -57,6 +58,45 @@ $$ \Upsilon_a = \frac{1}{N}\Big\langle \sum_{\langle ij\rangle_a}
 which for XY spins is the familiar
 $\frac1N\langle\sum\cos(\theta_i-\theta_j)\rangle - \frac{\beta}{N}\langle(\sum\sin(\theta_j-\theta_i))^2\rangle$.
 The kernels accumulate both bond sums per axis at every measurement.
+
+### 1.1 Frustrated J1–J2 Ising model
+
+`J1J2(L, g)` follows Jin, Sen & Sandvik (2012) and Li & Jiang (2024), eq. (1):
+$$ H = J_1 A + J_2 B,\qquad A = \sum_{\langle ij\rangle}s_is_j,\quad
+B = \sum_{\langle\langle ij\rangle\rangle}s_is_j ,$$
+over the four nearest and four diagonal next-nearest neighbours of an
+$L\times L$ torus (`lattice.square_nnn`; even $L \ge 4$). Note the sign:
+$H$ carries $+J$, so the default $J_1 = -1$ is ferromagnetic, and
+$J_2 = g|J_1|$ with $g > 0$ antiferromagnetic and frustrating; $g = 0$ is
+exactly the Ising model $H = -\sum s_is_j$. The kernels track the integers
+$A$, $B$, $M$ and the stripe magnetisations
+$M_x = \sum_i(-1)^{x_i}s_i$, $M_y = \sum_i(-1)^{y_i}s_i$; recording $A$ and $B$
+separately allows reweighting in $\beta$ *and* in $g$, since
+$E = J_1A + g|J_1|B$. A flip costs $\Delta E = -2(J_1a + J_2b)$, with the aligned
+local sums $a = s_i\sum_{\langle j\rangle}s_j$ and $b = s_i\sum_{\langle\langle j\rangle\rangle}s_j$,
+so Metropolis and heat bath use $9\times 9$ tables.
+
+The ferromagnetic state has $E/N = 2J_1 + 2J_2 = -2 + 2g$. The columnar stripe
+state $s = (-1)^x$ has $A = 0$ and $B = -2N$, so $E/N = -2g$ (the Néel state has
+$2 + 2g$). The ground state is therefore ferromagnetic for $g < 1/2$ and striped for
+$g > 1/2$, with a macroscopic degeneracy at $g = 1/2$. The stripe order parameter is
+$m^2 = (M_x^2 + M_y^2)/N^2$ (`m2`, `m4`, `absm`); `m` is the uniform
+magnetisation. Its two components give the Binder ratio
+$U = 2\left(1 - \langle m^4\rangle/2\langle m^2\rangle^2\right)$, which is 1 when
+ordered and 0 for Gaussian fluctuations (`reweight.binder_ratio(m2, m4, 2)`).
+First-order behaviour shows up in the energy cumulant
+$V_L = 1 - \langle E^4\rangle/3\langle E^2\rangle^2$ (`reweight.energy_cumulant`),
+which has a minimum below $2/3$ at a first-order transition (Challa, Landau & Binder 1986).
+
+Typewriter Metropolis is not ergodic at $g = 0$ (the plain Ising model). In the
+states $s = +1$ iff $x - y > 0$ (coordinates counted from the first site swept)
+every visited spin has $\Delta E \le 0$, so each sweep flips all spins and the
+chain cycles $s \leftrightarrow -s$. An exact reachability analysis of all
+$2^{16}$ states of the $4\times4$ torus finds 32 such closed two-cycles at $g = 0$,
+and a single class for every $g \neq 0$, including the rational $g = 1/2, 1, 2$,
+which have additional $\Delta E = 0$ moves. `Simulation` therefore refuses
+sequential `metropolis` alone at $g = 0$. Random-order Metropolis and heat bath
+are irreducible and are the recommended updates.
 
 ---
 
@@ -509,14 +549,17 @@ drift as $T^*(L) = T_\text{BKT} + a/(\ln L)^2$.
 * D. J. Best, N. I. Fisher, *Appl. Statist.* **28**, 152 (1979) — von Mises sampling.
 * C. Borgs, R. Kotecký, *J. Stat. Phys.* **61**, 79 (1990) — first-order finite-size scaling.
 * A. E. Ferdinand, M. E. Fisher, *Phys. Rev.* **185**, 832 (1969) — finite-size specific heat.
+* M. S. S. Challa, D. P. Landau, K. Binder, *Phys. Rev. B* **34**, 1841 (1986) — energy cumulant.
 * A. M. Ferrenberg, R. H. Swendsen, *Phys. Rev. Lett.* **61**, 2635 (1988); **63**, 1195 (1989).
 * M. E. Fisher, in *Lectures in Theoretical Physics* VIIC (1965) — partition-function zeros.
 * H. Flyvbjerg, H. G. Petersen, *J. Chem. Phys.* **91**, 461 (1989) — blocking.
 * J. Houdayer, A. K. Hartmann, *Phys. Rev. B* **70**, 014418 (2004) — collapse quality.
+* S. Jin, A. Sen, A. W. Sandvik, *Phys. Rev. Lett.* **108**, 045702 (2012) — J1–J2 Ising model.
 * M. Jonsson, *Phys. Rev. E* **98**, 043304 (2018) — automated blocking.
 * B. Kaufman, *Phys. Rev.* **76**, 1232 (1949) — finite-lattice partition function.
 * H. G. Katzgraber, M. Palassini, A. P. Young, *Phys. Rev. B* **63**, 184422 (2001).
 * H. G. Katzgraber, S. Trebst, D. A. Huse, M. Troyer, *J. Stat. Mech.* P03018 (2006).
+* Li, Jiang, *Prog. Theor. Exp. Phys.* **2024**, 053A06 (2024) — J1–J2 Ising model.
 * N. Madras, A. D. Sokal, *J. Stat. Phys.* **50**, 109 (1988) — automatic windowing.
 * D. R. Nelson, J. M. Kosterlitz, *Phys. Rev. Lett.* **39**, 1201 (1977) — universal jump.
 * M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. Lett.* **76**, 4548 (1996) — Metropolis z.
