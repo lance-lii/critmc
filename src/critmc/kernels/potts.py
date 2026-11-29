@@ -213,9 +213,9 @@ def run(
                     energy += d_e
                     accepted += acc
                 elif code == HEATBATH:
-                    d_e, acc = heatbath_sweep(s, nbr, q, weight, rng, counts, nk)
+                    # heat-bath changes are not Metropolis acceptances (see AUX_ACCEPTED)
+                    d_e, _ = heatbath_sweep(s, nbr, q, weight, rng, counts, nk)
                     energy += d_e
-                    accepted += acc
                 elif code == WOLFF:
                     tag += 1
                     d_e, c = wolff_update(s, nbr, q, p_add, rng, queue, mark, tag, counts)
