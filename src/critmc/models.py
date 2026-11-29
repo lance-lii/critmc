@@ -92,6 +92,26 @@ class Model(ABC):
         return f"{type(self).__name__}({self.lattice!r})"
 
 
+def _check_two_state_metropolis(lattice: Lattice, names: list[str]) -> None:
+    """Reject typewriter Metropolis alone where it is not ergodic for two-state spins.
+
+    At zero field a flip with ``dE = 0`` is always accepted, so in typewriter
+    order zero-energy moves are forced and cascade deterministically.  On a
+    ring of ``L >= 3`` sites every domain wall is swept along with the update
+    (only ``2 L`` of the ``2^L`` states are reachable from the ordered state);
+    on the ``2 x 2`` torus the states with one reversed spin on site 1 or 2
+    form closed two-cycles.  The chain then samples the wrong set of states.
+    """
+    reducible = (lattice.dim == 1 and lattice.n_sites >= 3) or (
+        lattice.name == "square" and lattice.shape == (2, 2)
+    )
+    if reducible and set(names) == {"metropolis"}:
+        raise ValueError(
+            f"sequential 'metropolis' alone is not ergodic for two-state spins on {lattice!r}; "
+            "use 'metropolis-random', 'heatbath' or a cluster update"
+        )
+
+
 class Ising(Model):
     """Ising model with optional uniform field ``h``."""
 
@@ -109,6 +129,8 @@ class Ising(Model):
         cluster = {"wolff", "sw", "swendsen-wang"}
         if self.h != 0.0 and cluster.intersection(names):
             raise ValueError("cluster updates require zero field h")
+        if self.h == 0.0:
+            _check_two_state_metropolis(self.lattice, names)
 
     def initial_state(self, start, rng):
         n = self.n_sites
@@ -173,6 +195,11 @@ class Potts(Model):
         if q < 2 or q > 127:
             raise ValueError(f"q must be in [2, 127], got {q}")
         self.q = int(q)
+
+    def check_updates(self, names: list[str]) -> None:
+        super().check_updates(names)
+        if self.q == 2:  # the proposal is deterministic, as for the Ising model
+            _check_two_state_metropolis(self.lattice, names)
 
     def initial_state(self, start, rng):
         n = self.n_sites
