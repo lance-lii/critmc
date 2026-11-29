@@ -169,3 +169,18 @@ def test_wolff_tuning_is_bounded_after_a_hot_start():
     assert info["wolff_per_meas"] <= 16
     ts = sim.run(200)
     assert 0.3 < ts.meta["sweeps_per_meas"] < 3.0
+
+
+@pytest.mark.parametrize("updates", ["metropolis+heatbath", "metropolis+4*heatbath"])
+@pytest.mark.parametrize("kind", ["ising", "potts", "xy"])
+def test_acceptance_counts_metropolis_proposals_only(kind, updates):
+    """Regression: heat-bath changes were counted as accepted Metropolis moves.
+
+    The count is normalised by the Metropolis sweeps alone, so mixed schedules
+    reported rates above one.  At beta = 0 every Metropolis proposal is accepted,
+    hence the rate must be exactly one whatever else the schedule contains.
+    """
+    lat = square(8)
+    model = {"ising": Ising(lat), "potts": Potts(lat, 3), "xy": ON(lat, 2)}[kind]
+    ts = Simulation(model, 0.0, updates, seed=5).run(50)
+    assert ts.meta["acceptance"] == 1.0

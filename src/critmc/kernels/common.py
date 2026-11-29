@@ -33,7 +33,7 @@ UPDATE_CODES = {
 CLUSTER_CODES = (WOLFF, SWENDSEN_WANG)
 
 # columns of the per-measurement diagnostics array returned by every run kernel
-AUX_ACCEPTED = 0  # accepted single-site moves
+AUX_ACCEPTED = 0  # accepted Metropolis proposals only (normalised by the Metropolis sweeps)
 AUX_WOLFF_SIZE = 1  # summed size of Wolff clusters
 AUX_SW_C2 = 2  # sum_C |C|^2 of the last Swendsen-Wang decomposition (improved estimator)
 AUX_SW_NCLUSTERS = 3  # number of clusters in the last Swendsen-Wang decomposition

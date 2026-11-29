@@ -214,10 +214,10 @@ def run(
                     m += d_m
                     accepted += acc
                 elif code == HEATBATH:
-                    d_eb, d_m, acc = heatbath_sweep(s, nbr, p_up, rng)
+                    # heat-bath changes are not Metropolis acceptances (see AUX_ACCEPTED)
+                    d_eb, d_m, _ = heatbath_sweep(s, nbr, p_up, rng)
                     e_b += d_eb
                     m += d_m
-                    accepted += acc
                 elif code == WOLFF:
                     tag += 1
                     d_eb, d_m, c = wolff_update(s, nbr, p_add, rng, queue, mark, tag)
