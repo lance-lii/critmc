@@ -5,7 +5,7 @@ independent canonical chain, run in checkpointed chunks so that it can be killed
 and resumed at any time; ``analyze`` combines the chains of each ``(g, L)`` by
 multi-histogram reweighting (MBAR) in ``beta``::
 
-    python experiments/e13_j1j2.py run CONFIG.json [--out DIR] [--workers N]
+    python experiments/e13_j1j2.py run CONFIG.json [--out DIR] [--workers N] [--backend cuda]
     python experiments/e13_j1j2.py analyze CONFIG.json [--out DIR] [--no-plots]
 
 Config (plain JSON; see experiments/e13_configs/README.md)::
@@ -38,6 +38,12 @@ chain state, so a killed run resumes from its last chunk and the data are
 bit-identical to those of an uninterrupted run.  A chain file written for other
 chain parameters (seed, stream keys, g, L, T, J1, updates, every, therm, start)
 raises ``StaleCacheError``; only ``sweeps`` may change, so chains can be extended.
+
+Backends.  ``run --backend cuda`` advances all chains of one lattice size together on a
+GPU (experiments/e13_gpu.py, :mod:`critmc.kernels.j1j2_cuda`: four-colour checkerboard
+heat bath, Philox4x32-10 random numbers) and writes the same chain files, so ``analyze``
+and experiments/e13_fieldmix.py read them unchanged.  The two backends run different
+Markov chains, so a chain file records its backend and is refused by the other one.
 
 Analysis, for each ``(g, L)``, with errors from a delete-one-block jackknife that
 repeats the whole reweighting (``fss.SizeData``, ``--blocks`` blocks per chain):
@@ -75,7 +81,7 @@ import sys
 import time
 import traceback
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -112,6 +118,7 @@ class LockedError(RuntimeError):
     """Another ``run`` holds the run directory."""
 
 
+BACKENDS = ("cpu", "cuda")
 TOP_KEYS = {"name", "seed", "updates", "start", "J1", "therm", "sweeps", "every", "tasks"}
 TASK_KEYS = {"g", "L", "T", "therm", "sweeps", "every", "updates", "start"}
 
@@ -236,6 +243,7 @@ class Chain:
     start: str
     J1: float
     seed: int
+    backend: str = "cpu"
 
     @property
     def beta(self) -> float:
@@ -267,23 +275,32 @@ class Chain:
         return float(self.n_sites * sum(k or 1 for _, k in parse_updates(self.updates)))
 
     def identity(self) -> dict:
-        """Everything that determines the trajectory; the target length is not part of it."""
-        return to_jsonable(
-            {
-                "model": "j1j2",
-                "g": self.g,
-                "L": self.L,
-                "T": self.T,
-                "J1": self.J1,
-                "updates": self.updates,
-                "every": self.every,
-                "schedule": self.schedule,
-                "therm": self.therm,
-                "start": self.start,
-                "seed": self.seed,
-                "keys": self.keys,
-            }
-        )
+        """Everything that determines the trajectory; the target length is not part of it.
+
+        Chains of the cpu backend have no ``backend`` entry (the files written before
+        there was a choice); cuda chains also record their generator and update order.
+        """
+        ident = {
+            "model": "j1j2",
+            "g": self.g,
+            "L": self.L,
+            "T": self.T,
+            "J1": self.J1,
+            "updates": self.updates,
+            "every": self.every,
+            "schedule": self.schedule,
+            "therm": self.therm,
+            "start": self.start,
+            "seed": self.seed,
+            "keys": self.keys,
+        }
+        if self.backend != "cpu":
+            from critmc.kernels import j1j2_cuda
+
+            ident.update(
+                backend=self.backend, rng=j1j2_cuda.RNG_NAME, algorithm=j1j2_cuda.ALGORITHM
+            )
+        return to_jsonable(ident)
 
 
 def chains_of(cfg: dict) -> list[Chain]:
@@ -379,18 +396,35 @@ def read_meta(path: Path) -> dict:
         return json.loads(str(data["__meta__"]))
 
 
-def check_identity(chain: Chain, meta: dict, path: Path) -> None:
-    wanted = chain.identity()
+def check_identity(chain: Chain, meta: dict, path: Path, strict: bool = False) -> None:
+    """Raise :class:`StaleCacheError` unless ``path`` holds the data of ``chain``.
+
+    ``strict`` (running, resuming) also requires the backend of ``chain``; otherwise
+    (analysis) the file may come from either backend.
+    """
     found = meta.get("chain")
+    if isinstance(found, dict):
+        file_backend = found.get("backend", "cpu")
+        if file_backend != chain.backend and file_backend in BACKENDS:
+            if strict:
+                raise StaleCacheError(
+                    f"{path} was written by the {file_backend} backend and cannot be continued "
+                    f"with --backend {chain.backend}: the backends run different Markov chains "
+                    "with different random number generators, so their checkpoints are never "
+                    f"mixed. Continue with --backend {file_backend}, or use another config name "
+                    "or --out directory."
+                )
+            chain = replace(chain, backend=file_backend)
+    wanted = chain.identity()
     if found == wanted:
         return
     if not isinstance(found, dict):
         detail = "it does not record its chain parameters"
     else:
         detail = "; ".join(
-            f"{k}: file has {found.get(k)!r}, config wants {wanted[k]!r}"
-            for k in wanted
-            if found.get(k) != wanted[k]
+            f"{k}: file has {found.get(k)!r}, config wants {wanted.get(k)!r}"
+            for k in [*wanted, *(k for k in found if k not in wanted)]
+            if found.get(k) != wanted.get(k)
         )
     raise StaleCacheError(
         f"{path} belongs to a different chain ({detail}). Its data cannot be mixed with this "
@@ -421,7 +455,7 @@ class ChainState:
         model = J1J2(chain.L, chain.g, J1=chain.J1)
         if path.exists():
             arrays, meta = load_npz(path)
-            check_identity(chain, meta, path)
+            check_identity(chain, meta, path, strict=True)
             bits = np.random.PCG64DXSM()
             bits.state = meta["rng"]
             self.sim = Simulation(
@@ -588,6 +622,7 @@ class Monitor:
         self.workers = workers
         self.started = time.time()
         self.session_work = 0.0
+        self.extra: dict = {}  # further entries of status.json
         self.rows: dict[str, dict] = {}
         for c in chains:
             pr = progress.get(c.name, {})
@@ -696,6 +731,7 @@ class Monitor:
             "chains": {
                 k: {f: v for f, v in r.items() if f != "cost"} for k, r in self.rows.items()
             },
+            **self.extra,
         }
         atomic_write_text(self.path, json.dumps(to_jsonable(status), indent=1) + "\n")
 
@@ -801,6 +837,14 @@ def _run_serial(jobs: list, monitor: Monitor) -> list[str]:
 def cmd_run(args) -> int:
     cfg = load_config(args.config)
     chains = chains_of(cfg)
+    backend = getattr(args, "backend", "cpu")
+    if backend == "cuda":
+        import e13_gpu
+
+        try:
+            chains = e13_gpu.cuda_chains(chains)  # checks the config and the device
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
     run_dir = Path(args.out) / cfg["name"]
     (run_dir / "chains").mkdir(parents=True, exist_ok=True)
     with RunLock(run_dir):
@@ -812,7 +856,7 @@ def cmd_run(args) -> int:
             path = chain_path(run_dir, c)
             if path.exists():
                 meta = read_meta(path)
-                check_identity(c, meta, path)
+                check_identity(c, meta, path, strict=True)
                 progress[c.name] = meta["progress"]
         known = {chain_path(run_dir, c).name for c in chains}
         extra = sorted(p.name for p in (run_dir / "chains").glob("*.npz") if p.name not in known)
@@ -832,12 +876,17 @@ def cmd_run(args) -> int:
         pending = sorted((c for c in chains if remaining(c) > 0), key=remaining, reverse=True)
         workers = args.workers if args.workers is not None else default_workers()
         workers = max(1, min(int(workers), len(pending) or 1))
+        if backend == "cuda":
+            workers = 1  # one process drives the GPU
         monitor = Monitor(run_dir, cfg, chains, progress, workers)
+        if backend == "cuda":
+            monitor.extra = {"backend": backend}
         monitor.write()
         total = sum(remaining(c) for c in pending)
+        how = f"{workers} worker(s)" if backend == "cpu" else f"{backend} backend"
         banner(
             f"{NAME} run '{cfg['name']}': {len(chains)} chains, {len(pending)} to run "
-            f"({total:.3g} site updates), {workers} worker(s) -> {run_dir}"
+            f"({total:.3g} site updates), {how} -> {run_dir}"
         )
         if not pending:
             print("all chains are complete")
@@ -849,11 +898,12 @@ def cmd_run(args) -> int:
         }
         jobs = [(c, chain_path(run_dir, c), opts) for c in pending]
         try:
-            failed = (
-                _run_serial(jobs, monitor)
-                if workers == 1
-                else _run_parallel(jobs, workers, monitor)
-            )
+            if backend == "cuda":
+                failed = e13_gpu.run_cuda(sys.modules[__name__], jobs, monitor)
+            elif workers == 1:
+                failed = _run_serial(jobs, monitor)
+            else:
+                failed = _run_parallel(jobs, workers, monitor)
         except KeyboardInterrupt:
             monitor.write()
             print(
@@ -1698,6 +1748,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="pause every chain after this many chunks (dry runs, tests)",
+    )
+    r.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        default="cpu",
+        help="cpu: one process per chain (default); cuda: all chains of a lattice size "
+        "batched on one GPU (needs the 'cuda' extra, see experiments/e13_gpu.py)",
     )
 
     a = sub.add_parser("analyze", help="analyse whatever the chains of a config have recorded")

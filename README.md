@@ -78,6 +78,16 @@ Requires Python ≥ 3.10, numpy, scipy,
 numba, mpmath and matplotlib (`gmpy2` speeds up the arbitrary-precision exact
 solutions).
 
+Optional GPU backend for the J1–J2 model (`critmc.kernels.j1j2_cuda`: batched
+four-colour checkerboard heat bath with Philox4x32-10 random numbers, used by
+`experiments/e13_j1j2.py run --backend cuda`): on a machine with an NVIDIA GPU,
+
+```bash
+python -m pip install -e ".[dev,cuda]"
+```
+
+Nothing else in critmc needs CUDA; without the extra the GPU tests are skipped.
+
 ## Quick start
 
 ```python
