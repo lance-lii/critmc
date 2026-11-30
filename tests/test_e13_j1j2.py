@@ -306,3 +306,228 @@ def test_histogram_analysis_through_reweighting_and_jackknife():
     for key in ("dT", "de_minus", "de_plus", "ddelta_e", "ddelta_F"):
         assert 0 < rec[key] < 0.2, key
     assert rec["P_equal_height"]["T"] == pytest.approx(rec["T"], rel=1e-3)
+
+
+# -- analysis of several runs ---------------------------------------------------------
+RUN_A = [
+    {"g": 0.62, "L": 4, "T": [0.95, 1.05]},
+    {"g": 0.62, "L": 8, "T": [0.95, 1.05]},
+]
+RUN_B = [  # other seed, other temperatures; (g, L, T) = (0.62, 4, 1.05) is in both runs
+    {"g": 0.62, "L": 4, "T": [1.05, 1.15]},
+    {"g": 0.62, "L": 8, "T": [1.1]},
+    {"g": 0.56, "L": 4, "T": [0.8]},
+]
+ANALYSIS = ("--blocks", "8", "--grid", "9", "--no-plots")
+LEGACY_META = [
+    "experiment",
+    "config",
+    "run_dir",
+    "created",
+    "critmc_version",
+    "numpy",
+    "blocks",
+    "bin_quanta",
+    "energy_quantum_E",
+    "min_meas",
+    "neff_min",
+    "wall_time_s",
+]
+
+
+@pytest.fixture(scope="module")
+def two_runs(tmp_path_factory):
+    """Run directories ``ra`` (seed 7) and ``rb`` (seed 8) under one base directory."""
+    base = tmp_path_factory.mktemp("two_runs")
+    for name, seed, tasks in (("ra", 7, RUN_A), ("rb", 8, RUN_B)):
+        cfg = {"name": name, "seed": seed, "therm": 200, "sweeps": 4000, "every": 2, "tasks": tasks}
+        path = base / f"{name}.json"
+        path.write_text(json.dumps(cfg))
+        assert run(path, base) == 0
+    return base
+
+
+def copy_runs(base: Path, dst: Path) -> tuple[Path, Path]:
+    import shutil
+
+    for name in ("ra", "rb"):
+        shutil.copytree(base / name, dst / name)
+    return dst / "ra", dst / "rb"
+
+
+def without_ids(size: dict) -> dict:
+    return {k: v for k, v in size.items() if k not in ("chains", "chains_not_used", "runs")}
+
+
+def test_two_runs_are_combined_group_by_group(two_runs, tmp_path, capsys):
+    ra, rb = two_runs / "ra", two_runs / "rb"
+    out = tmp_path / "out"
+    assert e13.main(["analyze", str(ra), str(rb), "--out", str(out), *ANALYSIS]) == 0
+    log = capsys.readouterr().out
+    assert "peak RSS" in log and "run rb: seed 8" in log
+    assert not (ra / "analysis.json").exists() and not (rb / "analysis.json").exists()
+    res = json.loads((out / "ra+rb" / "analysis.json").read_text())
+    meta = res["meta"]
+    assert meta["name"] == "ra+rb" and "config" not in meta
+    assert [(r["label"], r["seed"], r["run_dir"]) for r in meta["runs"]] == [
+        ("ra", 7, str(ra)),
+        ("rb", 8, str(rb)),
+    ]
+    assert [(c["run"], c["name"]) for c in res["chains"]][:5] == [
+        ("ra", "g0.62_L4_T0.95"),
+        ("ra", "g0.62_L4_T1.05"),
+        ("ra", "g0.62_L8_T0.95"),
+        ("ra", "g0.62_L8_T1.05"),
+        ("rb", "g0.62_L4_T1.05"),
+    ]
+    assert all(c["used"] and c["status"] == "complete" for c in res["chains"])
+    sizes = {(s["g"], s["L"]): s for s in res["sizes"]}
+    assert list(sizes) == [(0.62, 4), (0.62, 8), (0.56, 4)]
+    s4 = sizes[(0.62, 4)]
+    # the two chains at T = 1.05 are independent data and both states of the group
+    assert s4["chains"] == [
+        "ra/g0.62_L4_T0.95",
+        "ra/g0.62_L4_T1.05",
+        "rb/g0.62_L4_T1.05",
+        "rb/g0.62_L4_T1.15",
+    ]
+    assert s4["T_runs"] == [0.95, 1.05, 1.05, 1.15] and s4["n_meas"] == [2000] * 4
+    assert s4["runs"] == [
+        {"run": "ra", "T": [0.95, 1.05], "n_meas": [2000, 2000]},
+        {"run": "rb", "T": [1.05, 1.15], "n_meas": [2000, 2000]},
+    ]
+    assert not s4["partial"] and s4["chains_not_used"] == []
+    assert sizes[(0.62, 8)]["T_runs"] == [0.95, 1.05, 1.1]
+    assert sizes[(0.56, 4)]["chains"] == ["rb/g0.56_L4_T0.8"]
+    assert [(c["L1"], c["L2"]) for c in res["crossings"]] == [(4, 8)]
+    # the group is the MBAR combination of exactly these four chains
+    args = e13.build_parser().parse_args(["analyze", "x", *ANALYSIS])
+    items = []
+    for run_dir, cfg_path, temps in ((ra, "ra.json", (0.95, 1.05)), (rb, "rb.json", (1.05, 1.15))):
+        chains = e13.chains_of(e13.load_config(two_runs / cfg_path))
+        for c in (c for c in chains if (c.g, c.L) == (0.62, 4) and c.T in temps):
+            _, series = e13.load_chain(c, run_dir)
+            items.append((c, *series, e13.chain_diagnostics(*series, c.every, 8, 100.0)))
+    three = items[:2] + items[3:]
+    direct, _ = e13.analyze_size(0.62, 4, items, args)
+    assert direct["C_peak"]["C"] == pytest.approx(s4["C_peak"]["C"], rel=1e-12)
+    assert direct["curves"]["U"] == pytest.approx(s4["curves"]["U"], rel=1e-12)
+    without_duplicate, _ = e13.analyze_size(0.62, 4, three, args)
+    assert without_duplicate["C_peak"]["C"] != pytest.approx(s4["C_peak"]["C"], rel=1e-9)
+    summary = (out / "ra+rb" / "summary.md").read_text()
+    assert "## Runs" in summary and "| rb | 8 |" in summary
+    assert "| 0.62 | 4 | ra | 2 | 0.95, 1.05 | 4000 |" in summary
+    assert "| 0.62 | 4 | rb | 2 | 1.05, 1.15 | 4000 |" in summary
+    assert "| rb | 0.56 | 4 | 0.8 | complete |" in summary
+
+
+def test_one_run_is_analysed_as_before_and_equals_its_combined_form(two_runs, tmp_path):
+    ra, _ = copy_runs(two_runs, tmp_path)
+    assert e13.main(["analyze", str(ra), *ANALYSIS]) == 0  # results in the run directory
+    single = json.loads((ra / "analysis.json").read_text())
+    assert list(single["meta"]) == LEGACY_META and single["meta"]["config"]["name"] == "ra"
+    assert "run" not in single["chains"][0] and "id" not in single["chains"][0]
+    assert single["sizes"][0]["chains"] == ["g0.62_L4_T0.95", "g0.62_L4_T1.05"]
+    assert "runs" not in single["sizes"][0]
+    assert "## Runs" not in (ra / "summary.md").read_text()
+    # the same run through the several-run layout: the same numbers under <out>/<NAME>
+    out = tmp_path / "out"
+    assert e13.main(["analyze", str(ra), "--name", "solo", "--out", str(out), *ANALYSIS]) == 0
+    solo = json.loads((out / "solo" / "analysis.json").read_text())
+    assert solo["sizes"][0]["chains"] == ["ra/g0.62_L4_T0.95", "ra/g0.62_L4_T1.05"]
+    assert [without_ids(s) for s in solo["sizes"]] == [without_ids(s) for s in single["sizes"]]
+    assert solo["crossings"] == single["crossings"]
+    for a, b in zip(solo["chains"], single["chains"]):
+        assert {k: v for k, v in a.items() if k not in ("run", "id")} == b
+    # rebuilt (lazy) jackknife ensembles reuse their free energies: identical results
+    assert e13.main(["analyze", str(ra), "--cache-gb", "0", *ANALYSIS]) == 0
+    lazy = json.loads((ra / "analysis.json").read_text())
+    assert lazy["sizes"][0]["lazy_replicates"] and not single["sizes"][0]["lazy_replicates"]
+    for a, b in zip(lazy["sizes"], single["sizes"]):
+        a = {**a, "lazy_replicates": False}
+        assert a == b
+
+
+def test_group_selection_and_refused_combinations(two_runs, tmp_path, capsys):
+    ra, rb = two_runs / "ra", two_runs / "rb"
+    out = tmp_path / "out"
+    both = ["analyze", str(ra), str(rb), "--out", str(out), *ANALYSIS]
+    assert e13.main([*both, "--only", "g=0.62,L=8"]) == 0
+    res = json.loads((out / "ra+rb" / "analysis_g0.62_L8.json").read_text())
+    assert [(s["g"], s["L"]) for s in res["sizes"]] == [(0.62, 8)] and res["crossings"] == []
+    assert {c["L"] for c in res["chains"]} == {8}
+    assert res["meta"]["selection"] == {"only": [[0.62, 8]], "g": [], "L": []}
+    assert "(g = 0.62, L = 8)" in (out / "ra+rb" / "summary_g0.62_L8.md").read_text()
+    assert not (out / "ra+rb" / "analysis.json").exists()
+    assert e13.main([*both, "--L", "4", "--name", "small"]) == 0
+    res = json.loads((out / "small" / "analysis_L4.json").read_text())
+    assert [(s["g"], s["L"]) for s in res["sizes"]] == [(0.62, 4), (0.56, 4)]
+    assert e13.main([*both, "--only", "g=0.56", "--only", "L=8", "--g", "0.56"]) == 0
+    res = json.loads((out / "ra+rb" / "analysis_g0.56+L8_g0.56.json").read_text())
+    assert [(s["g"], s["L"]) for s in res["sizes"]] == [(0.56, 4)]
+    capsys.readouterr()
+    for extra, message in (
+        (["--only", "g=0.7"], "matches no (g, L)"),
+        (["--only", "T=1"], "expected 'g=VALUE'"),
+        (["--name", "a/b"], "plain file name"),
+        (["--out", str(two_runs), "--name", "ra"], "is a run directory"),
+    ):
+        assert e13.main([*both, *extra]) == 2
+        assert message in capsys.readouterr().err
+    # the same run as directory and as config: its chains must not be counted twice
+    twice = ["analyze", str(ra), str(two_runs / "ra.json"), "--out", str(two_runs), *ANALYSIS]
+    assert e13.main(twice) == 2
+    assert "more than once" in capsys.readouterr().err
+
+
+def test_each_chain_is_checked_against_its_own_run(two_runs, tmp_path, capsys):
+    ra, rb = copy_runs(two_runs, tmp_path)
+    out = tmp_path / "out"
+    # same (g, L, T) and file name in both runs: the chain of ra does not pass for rb's
+    name = "g0.62_L4_T1.05.npz"
+    (rb / "chains" / name).write_bytes((ra / "chains" / name).read_bytes())
+    assert e13.main(["analyze", str(ra), str(rb), "--out", str(out), *ANALYSIS]) == 2
+    err = capsys.readouterr().err
+    assert "belongs to a different chain" in err and "seed: file has 7, config wants 8" in err
+    assert not out.exists()  # refused before anything is analysed or written
+    # a group that does not contain the foreign file is still analysed
+    assert e13.main(["analyze", str(ra), str(rb), "--out", str(out), "--L", "8", *ANALYSIS]) == 0
+    # runs with different couplings are not one model
+    cfg = json.loads((rb / "config.json").read_text())
+    (rb / "config.json").write_text(json.dumps({**cfg, "J1": -2.0}))
+    assert e13.main(["analyze", str(ra), str(rb), "--out", str(out), "--L", "8", *ANALYSIS]) == 2
+    assert "different J1" in capsys.readouterr().err
+
+
+def test_rebuilt_ensembles_do_not_pile_up_in_reference_cycles():
+    import gc
+    import weakref
+
+    rng = np.random.default_rng(0)
+    data = e13.J1J2Data(
+        L=4,
+        n_sites=16,
+        betas=np.array([0.9, 1.0]),
+        energy=[4.0 * rng.integers(-40, 40, 400) for _ in range(2)],
+        absm=[],
+        m2=[rng.random(400) for _ in range(2)],
+        m4=[],
+        n_blocks=8,
+    )
+    data.lazy = True
+    seen = []
+
+    def fn(mh):  # leaves mh in a cycle, as scipy's brentq does with its callback
+        cycle = [mh]
+        cycle.append(cycle)
+        seen.append(weakref.ref(mh))
+        return sum(ref() is not None for ref in seen)
+
+    gc.disable()  # the analysis allocates too few objects to trigger the collector
+    try:
+        _, alive = data.replicate_values(fn)
+        assert max(alive) == 2  # the full ensemble and the current replicate
+        del seen[:]
+        assert max([fn(mh) for mh in data.replicates]) <= 2  # as fss.binder_crossing iterates
+    finally:
+        gc.enable()

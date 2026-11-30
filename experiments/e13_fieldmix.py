@@ -5,10 +5,20 @@ chain loaders and implements, as far as the paper specifies it, the generalized
 field-mixing construction of Sun & Fan, arXiv:2605.25946 [PRB 114, L080406]::
 
     python experiments/e13_fieldmix.py CONFIG.json [--out DIR] [--T T ...] [--no-plots]
+    python experiments/e13_fieldmix.py RUN [RUN ...] [--name NAME] [--only g=0.56,L=128]
 
 It writes ``fieldmix.json``, ``fieldmix.md`` and (unless ``--no-plots``)
 ``e13_<name>_fieldmix_g<g>_T<T>.png`` to the run directory.  ``e13_j1j2.py``, its chain
 files and its ``analysis.json`` are left as they are.
+
+Several runs (configs or run directories) are combined as in ``e13_j1j2.py analyze``: every
+chain is checked against the config of its own run, the chains of all runs with the same
+(g, L) form one MBAR group (chains at the same T from different runs are both used), and the
+results go to ``<out>/<NAME>/`` (``--name``, default the run names joined by ``+``), where
+``fieldmix.md`` lists the runs and chains of every group.  ``--only g=0.56,L=128``, ``--g``
+and ``--L`` select (g, L) groups; the output files then carry the selection in their names.
+The chains of one (g, L) are loaded when that group is analysed and freed afterwards; the
+log reports the peak resident memory of each group.
 
 Definitions (from the paper).  ``H = J1 A + J2 B`` with ``J1 = -1`` and ``J2 = g |J1|``.  The
 chains record the nearest- and next-nearest-neighbour bond sums A and B of every
@@ -75,10 +85,10 @@ several chains it can exceed 1, because the shift may balance the chains' weight
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import sys
 import time
-from collections import defaultdict
 from dataclasses import dataclass
 from math import comb
 from pathlib import Path
@@ -91,7 +101,6 @@ from scipy.special import logsumexp
 
 import critmc
 from critmc.fss import _jackknife
-from critmc.io import load_npz
 from critmc.reweight import MultiHistogram
 
 NAME = "e13_fieldmix"
@@ -353,13 +362,16 @@ class SizeEnsembles:
     def __init__(self, a_runs, b_runs, betas, *, g, J1, n_sites, inefficiency=None, opts=None):
         self.opts = opts or Options()
         self.g, self.J1, self.n_sites = float(g), float(J1), int(n_sites)
-        self.a = [np.asarray(x, dtype=np.float64) for x in a_runs]
-        self.b = [np.asarray(x, dtype=np.float64) for x in b_runs]
+        # A and B stay in the (integer) type they come in; only E and the pair index of
+        # every sample are kept
+        a_runs = [np.asarray(x) for x in a_runs]
+        b_runs = [np.asarray(x) for x in b_runs]
         self.betas = np.asarray(betas, dtype=np.float64)
         self.inefficiency = None if inefficiency is None else np.asarray(inefficiency, float)
-        self.energy = [self.J1 * a + self.g * abs(self.J1) * b for a, b in zip(self.a, self.b)]
+        self.energy = [self.J1 * a + self.g * abs(self.J1) * b for a, b in zip(a_runs, b_runs)]
+        self.energy = [np.asarray(e, dtype=np.float64) for e in self.energy]
         self.inverse, self.a_u, self.b_u = group_pairs(
-            np.concatenate(self.a), np.concatenate(self.b)
+            np.concatenate(a_runs), np.concatenate(b_runs)
         )
 
     @property
@@ -424,6 +436,7 @@ class SizeEnsembles:
         for T in temps:
             ens = self.ensemble(mh, None, 1.0 / T)
             fulls.append((analyze_ensemble(ens), ens.n_samples, ens.ess_ref))
+        del mh, ens  # only one MBAR ensemble is alive at a time
         reps = [[] for _ in temps]
         for keep, mh_r in self.replicates():
             for i, T in enumerate(temps):
@@ -431,6 +444,8 @@ class SizeEnsembles:
                 if full["mixed"] is None and full["s0"] is None:
                     continue
                 reps[i].append(replicate_vector(self.ensemble(mh_r, keep, 1.0 / T), full))
+            del keep, mh_r  # freed before the next replicate is built ...
+            gc.collect()  # ... also if a root finder left it in a reference cycle
         return [self._record(T, *f, r) for T, f, r in zip(temps, fulls, reps)]
 
     def _record(self, T, full, n_samples, ess_ref, reps) -> dict:
@@ -504,19 +519,13 @@ class SizeEnsembles:
 # ---------------------------------------------------------------------------
 # driver
 # ---------------------------------------------------------------------------
-def load_bond_sums(chain, run_dir: Path, n: int, energy) -> tuple[np.ndarray, np.ndarray]:
-    """The first ``n`` A, B of a chain (``e13.load_chain`` returns only E and m^2)."""
-    path = e13.chain_path(run_dir, chain)
-    arrays, meta = load_npz(path)
-    e13.check_identity(chain, meta, path)
-    a, b = (arrays[k][:n].astype(np.int64) for k in ("A", "B"))
-    if len(a) < n or not np.array_equal(chain.J1 * a + chain.g * abs(chain.J1) * b, energy):
-        raise RuntimeError(f"{path} changed while it was read; run the analysis again")
-    return a, b
+def analyze_size(g, L, items, temps, opts: Options, ids=None) -> list[dict]:
+    """Records of one (g, L) from ``items = [(chain, A, B, diagnostics)]``, which is emptied.
 
-
-def analyze_size(g, L, items, temps, opts: Options) -> list[dict]:
+    ``ids`` name the chains in the records (default: the chain names).
+    """
     chains = [c for c, _, _, _ in items]
+    n_meas = [len(a) for _, a, _, _ in items]
     se = SizeEnsembles(
         [a for _, a, _, _ in items],
         [b for _, _, b, _ in items],
@@ -527,12 +536,13 @@ def analyze_size(g, L, items, temps, opts: Options) -> list[dict]:
         inefficiency=[d["inefficiency"] for _, _, _, d in items],
         opts=opts,
     )
+    items.clear()
     t_runs = [c.T for c in chains]
     out = []
     for rec in se.analyze(temps):
         rec = {"g": g, "L": L, "N": L * L, **rec}
-        rec.update(chains=[c.name for c in chains], T_runs=t_runs)
-        rec["n_meas"] = [len(a) for _, a, _, _ in items]
+        rec.update(chains=[c.name for c in chains] if ids is None else list(ids), T_runs=t_runs)
+        rec["n_meas"] = n_meas
         rec["T_outside_runs"] = bool(not min(t_runs) - 1e-12 <= rec["T"] <= max(t_runs) + 1e-12)
         out.append(rec)
     return out
@@ -566,8 +576,9 @@ def _clean(obj):
 
 def cmd_fieldmix(args) -> int:
     started = time.time()
-    cfg, run_dir = e13.resolve_run(args)
-    chains = e13.chains_of(cfg)
+    runs = e13.resolve_runs(args.runs, args.out)
+    target = e13.analysis_target(runs, args)
+    select = e13.group_selection(args)[0]
     opts = Options(
         s_range=(float(args.s_range[0]), float(args.s_range[1])),
         s_grid=args.s_grid,
@@ -580,70 +591,80 @@ def cmd_fieldmix(args) -> int:
     if not opts.s_range[0] < opts.s_range[1] or opts.s_grid < 3:
         raise e13.ConfigError("--s-range needs S_MIN < S_MAX and --s-grid >= 3")
     min_meas = args.min_meas if args.min_meas is not None else 10 * args.blocks
-    banner(f"{NAME} '{cfg['name']}' ({run_dir})")
-    records, usable = [], defaultdict(list)
-    for c in chains:
-        rec, series = e13.load_chain(c, run_dir)
-        rec["used"] = False
-        if series is not None and rec["n_meas"] >= min_meas:
-            diag = e13.chain_diagnostics(*series, c.every, args.blocks, args.neff_min)
-            a, b = load_bond_sums(c, run_dir, rec["n_meas"], series[0])
-            usable[(c.g, c.L)].append((c, a, b, diag))
-            rec.update(used=True, inefficiency=diag["inefficiency"], n_eff=diag["n_eff"])
-        elif series is not None:
-            rec["note"] = f"only {rec['n_meas']} measurements (< {min_meas}); not used"
-        records.append(rec)
-    status = {r["name"]: r["status"] for r in records}
+    banner(e13.banner_text(NAME, runs, target))
+    e13.print_runs(runs, target)
+    records, groups = e13.scan_runs(runs, select, target.combined)
+    e13.note_short_chains(records, min_meas)
+    memory = e13.Memory()
     results = []
-    for g, L in dict.fromkeys((c.g, c.L) for c in chains):
-        items = usable.get((g, L))
-        if not items:
+    for (g, L), members in groups.items():
+        if not any(m.rec["n_meas"] >= max(min_meas, 1) for m in members):
             continue
-        temps = args.T if args.T else [c.T for c, _, _, _ in items]
-        expected = [c.name for c in chains if c.g == g and c.L == L]
-        for rec in analyze_size(g, L, items, temps, opts):
-            rec["chains_not_used"] = [n for n in expected if n not in rec["chains"]]
-            rec["partial"] = bool(rec["chains_not_used"]) or any(
-                status[n] != "complete" for n in rec["chains"]
-            )
+        memory.reset()
+        items, ids = [], []
+        for m in members:
+            arrays = e13.load_member(m, min_meas)
+            if arrays is None:
+                continue
+            series = e13.chain_series(m.chain, arrays)
+            diag = e13.chain_diagnostics(*series, m.chain.every, args.blocks, args.neff_min)
+            del series
+            items.append((m.chain, arrays["A"], arrays["B"], diag))
+            ids.append(m.id)
+            m.rec.update(used=True, inefficiency=diag["inefficiency"], n_eff=diag["n_eff"])
+            del arrays
+        if not items:  # the files changed since they were scanned
+            continue
+        temps = args.T if args.T else list(dict.fromkeys(c.T for c, _, _, _ in items))
+        partial = any(m.rec["status"] != "complete" for m in members if m.rec["used"])
+        for rec in analyze_size(g, L, items, temps, opts, ids):
+            if target.combined:
+                rec["runs"] = e13.group_sources(members)
+            rec["chains_not_used"] = [m.id for m in members if m.id not in rec["chains"]]
+            rec["partial"] = bool(rec["chains_not_used"]) or partial
             results.append(rec)
             _print(rec)
-    payload = {
-        "meta": {
-            "experiment": NAME,
-            "paper": "Sun & Fan, arXiv:2605.25946, PRB 114, L080406 (generalized field mixing)",
-            "definitions": {
-                "Q": "E2 - s*E1 with E1 = A/N, E2 = B/N (r = 0; r only rescales Q)",
-                "U_Q": "1 - <Q~^4>/(3 <Q~^2>^2), Q~ = Q - <Q>",
-                "g_c(s)": "root of <Q~^3> = 0 in g' (reweighting at fixed beta), nearest the simulated g",
-                "s*": "argmin_s D(s), D = sum_bins |P(Q~) - P(-Q~)| dQ, symmetric bins of width bin_frac*std(Q~)",
-                "choice": "the symmetry measure D and the skewness condition are OUR operational definition",
-                "ess_fraction": "Kish ESS at (T, g_c) / Kish ESS at (T, g simulated)",
-                "reweighting": "MBAR in beta over all chains of (g, L), then exp(-beta (J2' - J2) B)",
-            },
-            "config": cfg,
-            "run_dir": str(run_dir),
-            "created": e13._now(),
-            "critmc_version": critmc.__version__,
-            "blocks": opts.blocks,
-            "s_range": list(opts.s_range),
-            "s_grid": opts.s_grid,
-            "bin_frac": opts.bin_frac,
-            "g_search": opts.g_search,
-            "g_window": opts.g_window,
-            "ess_min": opts.ess_min,
-            "min_meas": min_meas,
-            "wall_time_s": round(time.time() - started, 1),
+        memory.report(f"g={g:g} L={L}")
+    meta = {
+        "experiment": NAME,
+        "paper": "Sun & Fan, arXiv:2605.25946, PRB 114, L080406 (generalized field mixing)",
+        "definitions": {
+            "Q": "E2 - s*E1 with E1 = A/N, E2 = B/N (r = 0; r only rescales Q)",
+            "U_Q": "1 - <Q~^4>/(3 <Q~^2>^2), Q~ = Q - <Q>",
+            "g_c(s)": "root of <Q~^3> = 0 in g' (reweighting at fixed beta), nearest the simulated g",
+            "s*": "argmin_s D(s), D = sum_bins |P(Q~) - P(-Q~)| dQ, symmetric bins of width bin_frac*std(Q~)",
+            "choice": "the symmetry measure D and the skewness condition are OUR operational definition",
+            "ess_fraction": "Kish ESS at (T, g_c) / Kish ESS at (T, g simulated)",
+            "reweighting": "MBAR in beta over all chains of (g, L), then exp(-beta (J2' - J2) B)",
         },
-        "chains": records,
-        "results": results,
     }
-    out = run_dir / "fieldmix.json"
+    if target.combined:
+        meta.update(name=target.name, runs=e13.describe_runs(runs), out_dir=str(target.out_dir))
+    else:
+        meta.update(config=runs[0].cfg, run_dir=str(runs[0].run_dir))
+    if target.selection is not None:
+        meta["selection"] = target.selection
+    meta.update(
+        created=e13._now(),
+        critmc_version=critmc.__version__,
+        blocks=opts.blocks,
+        s_range=list(opts.s_range),
+        s_grid=opts.s_grid,
+        bin_frac=opts.bin_frac,
+        g_search=opts.g_search,
+        g_window=opts.g_window,
+        ess_min=opts.ess_min,
+        min_meas=min_meas,
+        wall_time_s=round(time.time() - started, 1),
+    )
+    payload = {"meta": meta, "chains": records, "results": results}
+    target.out_dir.mkdir(parents=True, exist_ok=True)
+    out, summary = target.path("fieldmix", ".json"), target.path("fieldmix", ".md")
     e13.atomic_write_text(out, json.dumps(_clean(payload), indent=1) + "\n")
-    e13.atomic_write_text(run_dir / "fieldmix.md", summary_markdown(cfg, payload))
-    print(f"\n  results -> {out}\n  summary -> {run_dir / 'fieldmix.md'}")
+    e13.atomic_write_text(summary, summary_markdown(target.name, payload))
+    print(f"\n  results -> {out}\n  summary -> {summary}")
     if not args.no_plots and results:
-        for path in plot(cfg, results, run_dir):
+        for path in plot(target.figure_stem, results, target.out_dir):
             print(f"  figure  -> {path}")
     return 0
 
@@ -671,10 +692,10 @@ def _print(rec: dict) -> None:
     print(line + (f"  [{', '.join(flags)}]" if flags else ""), flush=True)
 
 
-def summary_markdown(cfg: dict, payload: dict) -> str:
+def summary_markdown(name: str, payload: dict) -> str:
     meta = payload["meta"]
     lines = [
-        f"# E13 generalized field mixing: `{cfg['name']}`",
+        f"# E13 generalized field mixing: `{name}`",
         "",
         f"Analysed {meta['created']} (critmc {meta['critmc_version']}). Method of Sun & Fan, "
         "arXiv:2605.25946, as far as the paper specifies it: Q = E2 - s E1 (r = 0), "
@@ -687,6 +708,8 @@ def summary_markdown(cfg: dict, payload: dict) -> str:
         f"g_c / at the simulated g; flagged below {meta['ess_min']:g} or for "
         f"|g_c - g| > {meta['g_window']:g}.",
         "",
+        *e13.selection_lines(meta),
+        *e13.runs_lines(meta, payload["results"]),
         "| g | L | T | s* | g_c(L) | g_c - g | U_Q | D(s*) | ESS frac | g_c(s=0) | U_Q(s=0) "
         "| D(0) | flags |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
@@ -710,7 +733,7 @@ def summary_markdown(cfg: dict, payload: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def plot(cfg: dict, results: list[dict], run_dir: Path) -> list[Path]:
+def plot(stem: str, results: list[dict], run_dir: Path) -> list[Path]:
     from critmc import plotting as P
 
     paths = []
@@ -736,7 +759,7 @@ def plot(cfg: dict, results: list[dict], run_dir: Path) -> list[Path]:
         axes[1].set_ylabel("std(Q~) P(Q~)")
         axes[1].set_title("b  P(Q~) at (s*, g_c); dotted: mirrored")
         axes[1].legend(fontsize=7)
-        paths.append(P.save(fig, run_dir / f"e13_{cfg['name']}_fieldmix_g{g:g}_T{T:g}.png"))
+        paths.append(P.save(fig, run_dir / f"{stem}_fieldmix_g{g:g}_T{T:g}.png"))
     return paths
 
 
@@ -750,7 +773,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Details: see the module docstring of experiments/e13_fieldmix.py",
     )
-    p.add_argument("config", help="config JSON file, or a run directory containing config.json")
+    e13.add_run_arguments(p)
     p.add_argument("--out", default=None, help="base output directory (as for e13_j1j2.py)")
     p.add_argument(
         "--T",
@@ -779,7 +802,9 @@ def main(argv: list[str] | None = None) -> int:
     wants_help = "-h" in argv or "--help" in argv
     if not wants_help and all(a.startswith("-") or a.isdigit() for a in argv):
         # run_all.py calls every script with options such as --quick; this one needs a config
-        print(f"{NAME}: analysis of E13 run directories; use 'CONFIG' (see --help). Nothing to do.")
+        print(
+            f"{NAME}: analysis of E13 run directories; use 'RUN [RUN ...]' (see --help). Nothing to do."
+        )
         return 0
     args = build_parser().parse_args(argv)
     if args.out is None:

@@ -7,6 +7,7 @@ multi-histogram reweighting (MBAR) in ``beta``::
 
     python experiments/e13_j1j2.py run CONFIG.json [--out DIR] [--workers N] [--backend cuda]
     python experiments/e13_j1j2.py analyze CONFIG.json [--out DIR] [--no-plots]
+    python experiments/e13_j1j2.py analyze RUN [RUN ...] [--name NAME] [--only g=0.56,L=128]
 
 Config (plain JSON; see experiments/e13_configs/README.md)::
 
@@ -66,11 +67,28 @@ repeats the whole reweighting (``fss.SizeData``, ``--blocks`` blocks per chain):
   MBAR weights each chain by its statistical inefficiency ``2 tau_int(E)``.
 
 Unfinished chains are analysed with what is checkpointed and marked ``partial``.
+
+Several runs.  ``analyze RUN [RUN ...]`` (configs or run directories) combines the chains
+of several runs, e.g. two campaigns with different seeds and temperature sets.  Every chain
+is checked against the config of its own run; all chains with the same ``(g, L)`` then form
+one reweighting group, each chain a state of its own (two chains at the same T from
+different runs are independent and both used).  The results go to ``<out>/<NAME>/``
+(``--name``, default the run names joined by ``+``); chains are named ``<run>/<chain>``, and
+``summary.md`` lists the runs and chains of every group.  With one run and no ``--name``
+everything is written to the run directory as before.
+
+Subsets and memory.  ``--only g=0.56,L=128`` (repeatable; ``g=`` or ``L=`` alone also work),
+``--g`` and ``--L`` restrict the analysis to some ``(g, L)`` groups; the output files then
+carry the selection in their names (``analysis_g0.56_L128.json``, ...), so groups can be
+analysed one at a time.  The chains of one ``(g, L)`` are loaded only when that group is
+analysed and freed afterwards (the previous size stays alive only while its crossing with
+``2 L`` is still to be computed), and the log reports the peak resident memory of each group.
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import multiprocessing as mp
 import os
@@ -98,6 +116,11 @@ from critmc.rng import make_rng
 from critmc.runner import StaleCacheError, default_workers
 from critmc.sim import parse_updates
 from critmc.stats import gamma_method
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 
 NAME = "e13_j1j2"
 DEFAULT_OUT = "/workspace/own/j1j2/data"
@@ -950,7 +973,30 @@ class _LazyReplicates:
     def __iter__(self):
         d = self.data
         for b in range(d.n_blocks):
-            yield d._build(_block_masks(d.energy, d.n_blocks, b))
+            # Root finders keep the function they were given in a reference cycle
+            # (scipy's brentq wraps it in a self-referencing closure), and with it the
+            # ensemble: earlier replicates are only freed by the cycle collector, which
+            # does not run by itself here because few Python objects are allocated.
+            gc.collect()
+            yield d._build(_block_masks(d.energy, d.n_blocks, b), block=b)
+
+
+class _SolvedHistogram(MultiHistogram):
+    """``MultiHistogram`` that can be given the free energies of an earlier, identical build.
+
+    ``solution = (free energies, converged)`` as found by that build; the Newton
+    iterations, the expensive part of a rebuilt jackknife replicate, are then skipped.
+    """
+
+    def __init__(self, energies, betas, observables=None, inefficiency=None, solution=None):
+        self._solution = solution
+        super().__init__(energies, betas, observables, inefficiency)
+
+    def solve(self, *args, **kwargs):
+        if self._solution is None:
+            return super().solve(*args, **kwargs)
+        self._fs, self.converged = self._solution
+        return self.f
 
 
 class J1J2Data(SizeData):
@@ -963,26 +1009,50 @@ class J1J2Data(SizeData):
     :func:`critmc.fss.peak` finds the minimum of ``V`` and
     :func:`critmc.fss.binder_crossing` the crossings of ``U2``.  Only ``m2`` is
     stored per sample (``m4 = m2^2``); with ``lazy`` the jackknife ensembles are
-    rebuilt for every estimator instead of being cached.
+    rebuilt for every estimator instead of being cached (only their free energies
+    are kept, so a rebuild does not solve the MBAR equations again).
     """
 
     lazy = False
     BASE_KEYS = ("e", "c")
     KEYS = ("e", "c", "U2", "V", "negV")
 
-    def _build(self, keep):
+    def _build(self, keep, block=None):
         def sel(a, i):
             return a if keep is None else a[keep[i]]
 
         energies = [sel(e, i) for i, e in enumerate(self.energy)]
         obs = [{"m2": sel(m, i)} for i, m in enumerate(self.m2)]
-        return MultiHistogram(energies, self.betas, obs, self.inefficiency)
+        if block is None:
+            return MultiHistogram(energies, self.betas, obs, self.inefficiency)
+        solved = self.__dict__.setdefault("_solved", {})  # block -> (free energies, converged)
+        mh = _SolvedHistogram(energies, self.betas, obs, self.inefficiency, solved.get(block))
+        solved.setdefault(block, (mh._fs, mh.converged))
+        return mh
+
+    def compact(self) -> None:
+        """Drop the per-chain copies of the series: use views of the full ensemble's arrays."""
+        full = self.full
+        cuts = np.cumsum([len(e) for e in self.energy])[:-1]
+        self.energy = np.split(full.energy, cuts)
+        self.m2 = np.split(full.obs["m2"], cuts)
 
     @property
     def replicates(self):
         if self.lazy:
             return _LazyReplicates(self)
         return SizeData.replicates.fget(self)
+
+    def replicate_values(self, fn):
+        if not self.lazy:
+            return super().replicate_values(fn)
+        full, reps = fn(self.full), []
+        for b in range(self.n_blocks):  # each ensemble is freed before the next one is built
+            mh = self._build(_block_masks(self.energy, self.n_blocks, b), block=b)
+            reps.append(fn(mh))
+            del mh
+            gc.collect()  # fn may have left the ensemble in a reference cycle (see above)
+        return full, reps
 
     def observables(self, beta, mh=None, keys=None):
         mh = self.full if mh is None else mh
@@ -1273,9 +1343,8 @@ def _est(e, beta_to_T: bool = False) -> tuple[float, float]:
     return v, d
 
 
-def load_chain(chain: Chain, run_dir: Path) -> tuple[dict, tuple | None]:
-    """Chain record and its ``(E, m2)`` series (None if nothing is recorded yet)."""
-    path = chain_path(run_dir, chain)
+def _chain_record(chain: Chain, path: Path, meta: dict | None) -> dict:
+    """Record of a chain from the metadata of its file (None: no file), identity-checked."""
     rec = {
         "name": chain.name,
         "g": chain.g,
@@ -1285,10 +1354,9 @@ def load_chain(chain: Chain, run_dir: Path) -> tuple[dict, tuple | None]:
         "n_meas_target": chain.target_meas,
         "sweeps_target": chain.sweeps,
     }
-    if not path.exists():
+    if meta is None:
         rec.update(status="missing", n_meas=0, sweeps_done=0)
-        return rec, None
-    arrays, meta = load_npz(path)
+        return rec
     check_identity(chain, meta, path)
     pr = meta["progress"]
     n = min(int(pr["meas"]), chain.target_meas)
@@ -1297,12 +1365,52 @@ def load_chain(chain: Chain, run_dir: Path) -> tuple[dict, tuple | None]:
         "thermalizing" if not therm_done else ("complete" if n >= chain.target_meas else "partial")
     )
     rec.update(status=status, n_meas=n, sweeps_done=n * chain.every, updated=meta.get("updated"))
-    if n == 0:
-        return rec, None
-    a, b, mx, my = (arrays[k][:n].astype(np.int64) for k in MEAS_KEYS)
-    energy = chain.J1 * a + chain.g * abs(chain.J1) * b  # the model's J1 A + J2 B
-    m2 = (mx * mx + my * my) / float(chain.n_sites) ** 2
-    return rec, (energy, m2)
+    return rec
+
+
+def scan_chain(chain: Chain, run_dir: Path) -> dict:
+    """Chain record without reading the measurements; refuses a file of another chain."""
+    path = chain_path(run_dir, chain)
+    return _chain_record(chain, path, read_meta(path) if path.exists() else None)
+
+
+def read_chain(chain: Chain, run_dir: Path) -> tuple[dict, dict | None]:
+    """Chain record and its measurements ``{A, B, Mx, My}`` as stored (small integers).
+
+    The arrays are cut to the recorded number of measurements; None if nothing is
+    recorded yet.  Record and arrays come from one open file, so they belong together
+    even while a ``run`` is rewriting the chain.
+    """
+    path = chain_path(run_dir, chain)
+    if not path.exists():
+        return _chain_record(chain, path, None), None
+    with np.load(path, allow_pickle=False) as data:
+        rec = _chain_record(chain, path, json.loads(str(data["__meta__"])))
+        n = rec["n_meas"]
+        if n == 0:
+            return rec, None
+        arrays = {k: data[k][:n] for k in MEAS_KEYS}
+    if any(len(v) != n for v in arrays.values()):
+        raise RuntimeError(f"{path}: measurement count does not match its record")
+    return rec, arrays
+
+
+def chain_series(chain: Chain, arrays: dict) -> tuple[np.ndarray, np.ndarray]:
+    """``(E, m2)`` per measurement (float64) from the stored integer sums."""
+    energy = chain.J1 * arrays["A"] + chain.g * abs(chain.J1) * arrays["B"]  # J1 A + J2 B
+    m2 = arrays["Mx"].astype(np.float64)  # exact: |Mx|, |My| <= N and N^2 << 2^53
+    m2 *= m2
+    my = arrays["My"].astype(np.float64)
+    my *= my
+    m2 += my
+    m2 /= float(chain.n_sites) ** 2
+    return energy, m2
+
+
+def load_chain(chain: Chain, run_dir: Path) -> tuple[dict, tuple | None]:
+    """Chain record and its ``(E, m2)`` series (None if nothing is recorded yet)."""
+    rec, arrays = read_chain(chain, run_dir)
+    return rec, None if arrays is None else chain_series(chain, arrays)
 
 
 def chain_diagnostics(energy, m2, every: int, n_blocks: int, neff_min: float) -> dict:
@@ -1348,7 +1456,12 @@ def _at_edge(beta: float, window) -> bool:
     return bool(min(beta - lo, hi - beta) < 0.01 * (hi - lo))
 
 
-def analyze_size(g, L, items, args) -> tuple[dict, J1J2Data]:
+def analyze_size(g, L, items, args, ids=None) -> tuple[dict, J1J2Data]:
+    """Analysis of one (g, L) from ``items = [(chain, E, m2, diagnostics)]``.
+
+    ``ids`` name the chains in the record (default: the chain names).  ``items`` is
+    emptied: the series live on in the returned data only, without a second copy.
+    """
     chains = [c for c, _, _, _ in items]
     n = L * L
     data = J1J2Data(
@@ -1362,6 +1475,8 @@ def analyze_size(g, L, items, args) -> tuple[dict, J1J2Data]:
         n_blocks=args.blocks,
         inefficiency=[d["inefficiency"] for _, _, _, d in items],
     )
+    items.clear()
+    data.compact()
     n_tot = sum(len(e) for e in data.energy)
     data.lazy = 48.0 * n_tot * (args.blocks + 1) > 0.5e9 * args.cache_gb  # two sizes may be alive
     window = analysis_window(data, [c.T for c in chains], args.t_margin)
@@ -1369,7 +1484,7 @@ def analyze_size(g, L, items, args) -> tuple[dict, J1J2Data]:
         "g": g,
         "L": L,
         "N": n,
-        "chains": [c.name for c in chains],
+        "chains": [c.name for c in chains] if ids is None else list(ids),
         "T_runs": [c.T for c in chains],
         "n_meas": [len(e) for e in data.energy],
         "window_T": [1.0 / window[1], 1.0 / window[0]],
@@ -1465,49 +1580,342 @@ def crossings(g, d1: J1J2Data, d2: J1J2Data, r1: dict, r2: dict, n_scan: int = 4
     return out
 
 
-def resolve_run(args) -> tuple[dict, Path]:
-    path = Path(args.config)
+# ---------------------------------------------------------------------------
+# analysis: runs, groups and output files (shared with e13_fieldmix.py)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Run:
+    """A run directory taking part in an analysis; its chains are checked against ``cfg``."""
+
+    label: str
+    cfg: dict
+    run_dir: Path
+    chains: tuple[Chain, ...]
+
+
+@dataclass
+class Member:
+    """A chain of a run and its record in the analysis."""
+
+    run: Run
+    chain: Chain
+    id: str  # the chain name; ``<run label>/<chain name>`` in a combined analysis
+    rec: dict
+
+
+@dataclass(frozen=True)
+class Target:
+    """Where an analysis writes: the run directory, or ``<out>/<NAME>`` for combined runs."""
+
+    name: str
+    out_dir: Path
+    combined: bool
+    tag: str = ""  # the (g, L) selection, part of the file names
+    selection: dict | None = None
+
+    @property
+    def suffix(self) -> str:
+        return f"_{self.tag}" if self.tag else ""
+
+    def path(self, stem: str, ext: str) -> Path:
+        return self.out_dir / f"{stem}{self.suffix}{ext}"
+
+    @property
+    def figure_stem(self) -> str:
+        return f"e13_{self.name}{self.suffix}"
+
+
+def describe_runs(runs: list[Run]) -> list[dict]:
+    """The ``meta.runs`` entry of a combined analysis."""
+    return [
+        {
+            "label": r.label,
+            "name": r.cfg["name"],
+            "seed": r.cfg["seed"],
+            "run_dir": str(r.run_dir),
+            "config": r.cfg,
+        }
+        for r in runs
+    ]
+
+
+def resolve_run(path: str | Path, out: str | Path) -> tuple[dict, Path]:
+    """Config and run directory of ``path``: a config file, or a run directory."""
+    path = Path(path)
     if path.is_dir():
         return load_config(path / "config.json"), path
     cfg = load_config(path)
-    return cfg, Path(args.out) / cfg["name"]
+    return cfg, Path(out) / cfg["name"]
+
+
+def resolve_runs(paths, out: str | Path) -> list[Run]:
+    """The runs of an analysis.  Runs with the same config name get labels ``name#1``, ..."""
+    found = [resolve_run(p, out) for p in paths]
+    dirs = [d.resolve() for _, d in found]
+    for d in dirs:
+        if dirs.count(d) > 1:
+            raise ConfigError(
+                f"run directory {d} is given more than once; its chains would be counted "
+                "as independent data"
+            )
+    j1 = sorted({cfg["J1"] for cfg, _ in found})
+    if len(j1) > 1:
+        raise ConfigError(f"the runs have different J1 = {j1} and cannot be combined")
+    names = [cfg["name"] for cfg, _ in found]
+    runs = []
+    for i, (cfg, run_dir) in enumerate(found):
+        label = cfg["name"]
+        if names.count(label) > 1:
+            label = f"{label}#{names[: i + 1].count(label)}"
+        runs.append(Run(label, cfg, run_dir, tuple(chains_of(cfg))))
+    return runs
+
+
+def _spec_number(text: str, what: str, kind):
+    try:
+        value = kind(text)
+    except ValueError:
+        raise ConfigError(f"--only: {what} = {text!r} is not a number") from None
+    return value
+
+
+def parse_only(specs) -> list[tuple[float | None, int | None]]:
+    """``["g=0.56,L=128", "L=16"]`` -> ``[(0.56, 128), (None, 16)]``."""
+    out = []
+    for spec in specs or []:
+        g = L = None
+        for part in spec.split(","):
+            key, sep, value = part.partition("=")
+            key = key.strip()
+            if not sep or key not in ("g", "L"):
+                raise ConfigError(
+                    f"--only {spec!r}: expected 'g=VALUE', 'L=VALUE' or 'g=VALUE,L=VALUE'"
+                )
+            if key == "g":
+                g = _spec_number(value, "g", float)
+            else:
+                L = _spec_number(value, "L", int)
+        out.append((g, L))
+    return out
+
+
+def _same_g(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b))
+
+
+def group_selection(args):
+    """``(select(g, L) -> bool, tag, description)`` of ``--only``, ``--g`` and ``--L``."""
+    only = parse_only(getattr(args, "only", None))
+    gs = [float(g) for g in getattr(args, "g", None) or []]
+    Ls = [int(L) for L in getattr(args, "L", None) or []]
+    if not (only or gs or Ls):
+        return (lambda g, L: True), "", None
+
+    def select(g: float, L: int) -> bool:
+        if only and not any(
+            (sg is None or _same_g(sg, g)) and (sl is None or sl == L) for sg, sl in only
+        ):
+            return False
+        if gs and not any(_same_g(x, g) for x in gs):
+            return False
+        return not Ls or L in Ls
+
+    parts = []
+    if only:
+        parts.append(
+            "+".join(
+                "_".join(
+                    ([f"g{g:.10g}"] if g is not None else []) + ([f"L{L}"] if L is not None else [])
+                )
+                for g, L in only
+            )
+        )
+    if gs:
+        parts.append("g" + "-".join(f"{g:.10g}" for g in gs))
+    if Ls:
+        parts.append("L" + "-".join(str(L) for L in Ls))
+    description = {"only": [list(x) for x in only], "g": gs, "L": Ls}
+    return select, "_".join(parts), description
+
+
+def analysis_target(runs: list[Run], args) -> Target:
+    """Output directory and file names: unchanged for one run, ``<out>/<NAME>`` otherwise."""
+    _, tag, selection = group_selection(args)
+    name = getattr(args, "name", None)
+    if len(runs) == 1 and name is None:
+        return Target(runs[0].cfg["name"], runs[0].run_dir, False, tag, selection)
+    if name is None:
+        name = "+".join(r.cfg["name"] for r in runs)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", name):
+        raise ConfigError(f"--name must be a plain file name (letters, digits, ._+-), got {name!r}")
+    out_dir = Path(args.out) / name
+    if out_dir.resolve() in [r.run_dir.resolve() for r in runs] or (out_dir / "chains").exists():
+        raise ConfigError(
+            f"the combined results would go to {out_dir}, which is a run directory; "
+            "choose another --name or --out"
+        )
+    return Target(name, out_dir, True, tag, selection)
+
+
+def scan_runs(runs: list[Run], select, combined: bool):
+    """Records of all selected chains (file metadata only) and the members of every (g, L).
+
+    Every chain file is checked against the config of its own run before anything
+    is computed.  Groups come in order of first appearance.
+    """
+    records: list[dict] = []
+    groups: dict[tuple[float, int], list[Member]] = {}
+    for run in runs:
+        for c in run.chains:
+            if not select(c.g, c.L):
+                continue
+            rec = scan_chain(c, run.run_dir)
+            rec["used"] = False
+            cid = c.name
+            if combined:
+                cid = f"{run.label}/{c.name}"
+                rec.update(run=run.label, id=cid)
+            records.append(rec)
+            groups.setdefault((c.g, c.L), []).append(Member(run, c, cid, rec))
+    if not groups:
+        raise ConfigError("the selection (--only, --g, --L) matches no (g, L) of the runs")
+    return records, groups
+
+
+def load_member(member: Member, min_meas: int) -> dict | None:
+    """Measurements of a chain, or None if it has too few; brings its record up to date."""
+    rec, arrays = read_chain(member.chain, member.run.run_dir)
+    member.rec.update(rec)
+    member.rec.pop("note", None)
+    note_short_chains([member.rec], min_meas)
+    return None if arrays is None or rec["n_meas"] < min_meas else arrays
+
+
+def note_short_chains(records: list[dict], min_meas: int) -> None:
+    for r in records:
+        if 0 < r["n_meas"] < min_meas:
+            r["note"] = f"only {r['n_meas']} measurements (< {min_meas}); not used"
+
+
+class Memory:
+    """Peak resident memory of the process, per group where the kernel can reset the mark."""
+
+    def __init__(self):
+        self.per_group = False
+
+    def reset(self) -> None:
+        gc.collect()
+        try:
+            Path("/proc/self/clear_refs").write_text("5")  # Linux: reset the peak RSS
+            self.per_group = True
+        except OSError:
+            self.per_group = False
+
+    @staticmethod
+    def peak_mb() -> float | None:
+        if resource is None:
+            return None
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak / (1024.0**2 if sys.platform == "darwin" else 1024.0)
+
+    @staticmethod
+    def now_mb() -> float | None:
+        try:
+            pages = int(Path("/proc/self/statm").read_text().split()[1])
+        except (OSError, ValueError, IndexError):
+            return None
+        return pages * os.sysconf("SC_PAGE_SIZE") / 1024.0**2
+
+    def report(self, what: str) -> None:
+        peak, now = self.peak_mb(), self.now_mb()
+        if peak is None:
+            return
+        scope = "for this group" if self.per_group else "since the start"
+        tail = "" if now is None else f", {now:.0f} MB now"
+        print(f"  memory {what}: peak RSS {peak:.0f} MB {scope}{tail}", flush=True)
+
+
+def usable_groups(groups: dict, min_meas: int) -> dict[float, list[int]]:
+    """``{g: sorted L}`` of the groups with at least one usable chain, by the file metadata."""
+    by_g: dict[float, list[int]] = defaultdict(list)
+    for (g, L), members in groups.items():
+        if any(m.rec["n_meas"] >= max(min_meas, 1) for m in members):
+            by_g[g].append(L)
+    return {g: sorted(Ls) for g, Ls in by_g.items()}
+
+
+def banner_text(what: str, runs: list[Run], target: Target) -> str:
+    if not target.combined:
+        text = f"{what} '{target.name}' ({target.out_dir})"
+    else:
+        text = f"{what} '{target.name}' = {' + '.join(r.label for r in runs)} -> {target.out_dir}"
+    return text + (f" [{target.tag}]" if target.tag else "")
+
+
+def print_runs(runs: list[Run], target: Target) -> None:
+    if target.combined:
+        for r in runs:
+            print(
+                f"  run {r.label}: seed {r.cfg['seed']}, {len(r.chains)} chains, {r.run_dir}",
+                flush=True,
+            )
+
+
+def group_sources(members: list[Member]) -> list[dict]:
+    """The used chains of a group, run by run (for the reports of combined analyses)."""
+    out: dict[str, dict] = {}
+    for m in members:
+        if m.rec.get("used"):
+            row = out.setdefault(m.run.label, {"run": m.run.label, "T": [], "n_meas": []})
+            row["T"].append(m.chain.T)
+            row["n_meas"].append(m.rec["n_meas"])
+    return list(out.values())
 
 
 def cmd_analyze(args) -> int:
     started = time.time()
-    cfg, run_dir = resolve_run(args)
-    chains = chains_of(cfg)
+    runs = resolve_runs(args.runs, args.out)
+    target = analysis_target(runs, args)
+    select = group_selection(args)[0]
     min_meas = args.min_meas if args.min_meas is not None else 10 * args.blocks
-    banner(f"{NAME} analyze '{cfg['name']}' ({run_dir})")
-    records, usable = [], defaultdict(list)
-    for c in chains:
-        rec, series = load_chain(c, run_dir)
-        rec["used"] = False
-        if series is not None and rec["n_meas"] >= min_meas:
-            diag = chain_diagnostics(*series, c.every, args.blocks, args.neff_min)
-            rec.update(diag, used=True)
-            usable[(c.g, c.L)].append((c, *series, diag))
-        elif series is not None:
-            rec["note"] = f"only {rec['n_meas']} measurements (< {min_meas}); not used"
-        records.append(rec)
-    _print_chains(records)
+    banner(banner_text(f"{NAME} analyze", runs, target))
+    print_runs(runs, target)
+    records, groups = scan_runs(runs, select, target.combined)
+    by_g = usable_groups(groups, min_meas)
+    skipped = [m.rec for (g, L), ms in groups.items() if L not in by_g.get(g, []) for m in ms]
+    note_short_chains(records, min_meas)
+    if skipped:
+        print("  chains of groups without usable data:")
+        _print_chains(skipped)
 
+    memory = Memory()
     sizes, cross = [], []
-    by_g: dict[float, list[int]] = defaultdict(list)
-    for c in chains:
-        if (c.g, c.L) in usable and c.L not in by_g[c.g]:
-            by_g[c.g].append(c.L)
     for g, Ls in by_g.items():
         banner(f"g = {g:g}")
         alive: dict[int, tuple[dict, J1J2Data]] = {}
-        for L in sorted(Ls):
-            items = usable[(g, L)]
-            rec, data = analyze_size(g, L, items, args)
-            expected = [c.name for c in chains if c.g == g and c.L == L]
-            status = {r["name"]: r["status"] for r in records}
-            rec["chains_not_used"] = [n for n in expected if n not in rec["chains"]]
+        for L in Ls:
+            memory.reset()
+            members = groups[(g, L)]
+            items, ids = [], []
+            for m in members:
+                arrays = load_member(m, min_meas)
+                if arrays is None:
+                    continue
+                series = chain_series(m.chain, arrays)
+                del arrays
+                diag = chain_diagnostics(*series, m.chain.every, args.blocks, args.neff_min)
+                m.rec.update(diag, used=True)
+                items.append((m.chain, *series, diag))
+                ids.append(m.id)
+            _print_chains([m.rec for m in members])
+            if not items:  # the files changed since they were scanned
+                continue
+            rec, data = analyze_size(g, L, items, args, ids)
+            if target.combined:
+                rec["runs"] = group_sources(members)
+            rec["chains_not_used"] = [m.id for m in members if m.id not in rec["chains"]]
             rec["partial"] = bool(rec["chains_not_used"]) or any(
-                status[n] != "complete" for n in rec["chains"]
+                m.rec["status"] != "complete" for m in members if m.rec["used"]
             )
             sizes.append(rec)
             _print_size(rec)
@@ -1517,36 +1925,47 @@ def cmd_analyze(args) -> int:
                 for cr in crossings(g, d1, data, r1, rec):
                     cross.append(cr)
                     _print_crossing(cr)
+                del r1, d1
             for done in [s for s in alive if 2 * s not in Ls]:
                 del alive[done]  # nothing left to pair with: free its ensembles
+            del rec, data
+            memory.report(f"g={g:g} L={L}")
 
-    payload = {
-        "meta": {
-            "experiment": NAME,
-            "config": cfg,
-            "run_dir": str(run_dir),
-            "created": _now(),
-            "critmc_version": critmc.__version__,
-            "numpy": np.__version__,
-            "blocks": args.blocks,
-            "bin_quanta": args.bin_quanta,
-            "energy_quantum_E": 4.0 * abs(cfg["J1"]),
-            "min_meas": min_meas,
-            "neff_min": args.neff_min,
-            "wall_time_s": round(time.time() - started, 1),
-        },
-        "chains": records,
-        "sizes": sizes,
-        "crossings": cross,
-    }
-    out = run_dir / "analysis.json"
+    meta = {"experiment": NAME}
+    if target.combined:
+        meta.update(name=target.name, runs=describe_runs(runs), out_dir=str(target.out_dir))
+    else:
+        meta.update(config=runs[0].cfg, run_dir=str(runs[0].run_dir))
+    if target.selection is not None:
+        meta["selection"] = target.selection
+    meta.update(
+        created=_now(),
+        critmc_version=critmc.__version__,
+        numpy=np.__version__,
+        blocks=args.blocks,
+        bin_quanta=args.bin_quanta,
+        energy_quantum_E=4.0 * abs(runs[0].cfg["J1"]),
+        min_meas=min_meas,
+        neff_min=args.neff_min,
+        wall_time_s=round(time.time() - started, 1),
+    )
+    payload = {"meta": meta, "chains": records, "sizes": sizes, "crossings": cross}
+    target.out_dir.mkdir(parents=True, exist_ok=True)
+    out, summary = target.path("analysis", ".json"), target.path("summary", ".md")
     atomic_write_text(out, json.dumps(to_jsonable(payload), indent=1) + "\n")
-    atomic_write_text(run_dir / "summary.md", summary_markdown(cfg, payload))
-    print(f"\n  results -> {out}\n  summary -> {run_dir / 'summary.md'}")
+    atomic_write_text(summary, summary_markdown(_report_cfg(runs, target), payload))
+    print(f"\n  results -> {out}\n  summary -> {summary}")
     if not args.no_plots and sizes:
-        for path in plot(cfg, sizes, run_dir):
+        for path in plot(target.figure_stem, sizes, target.out_dir):
             print(f"  figure  -> {path}")
     return 0
+
+
+def _report_cfg(runs: list[Run], target: Target) -> dict:
+    """What the reports need of the config(s): name, J1 and, for one run, the seed."""
+    if not target.combined:
+        return runs[0].cfg
+    return {"name": target.name, "J1": runs[0].cfg["J1"]}
 
 
 # ---------------------------------------------------------------------------
@@ -1574,17 +1993,20 @@ def _chain_flag(r: dict) -> str:
 
 
 def _print_chains(records: list[dict]) -> None:
+    names = [r.get("id", r["name"]) for r in records]
+    w = max([26, *map(len, names)])
     print(
-        f"  {'chain':<26} {'status':>12} {'meas':>9} {'tau_E[sw]':>10} {'tau_m2[sw]':>11} {'N_eff':>8}"
+        f"  {'chain':<{w}} {'status':>12} {'meas':>9} {'tau_E[sw]':>10} {'tau_m2[sw]':>11} {'N_eff':>8}"
     )
-    for r in records:
+    for r, name in zip(records, names):
         tau_e = f"{r['tau_E_sweeps']:.4g}" if "tau_E_sweeps" in r else "-"
         tau_m = f"{r['tau_m2_sweeps']:.4g}" if "tau_m2_sweeps" in r else "-"
         neff = f"{r['n_eff']:.0f}" if "n_eff" in r else "-"
         flag = _chain_flag(r)
         print(
-            f"  {r['name']:<26} {r['status']:>12} {r['n_meas']:>9} {tau_e:>10} {tau_m:>11} {neff:>8}"
-            f"{'  <- ' + flag if flag else ''}"
+            f"  {name:<{w}} {r['status']:>12} {r['n_meas']:>9} {tau_e:>10} {tau_m:>11} {neff:>8}"
+            f"{'  <- ' + flag if flag else ''}",
+            flush=True,
         )
 
 
@@ -1615,24 +2037,89 @@ def _print_crossing(cr: dict) -> None:
     )
 
 
+def selection_lines(meta: dict) -> list[str]:
+    """Report lines naming the (g, L) selection of a partial analysis."""
+    sel = meta.get("selection")
+    if sel is None:
+        return []
+    parts = [
+        "("
+        + ", ".join(([f"g = {g:g}"] if g is not None else []) + ([f"L = {L}"] if L else []))
+        + ")"
+        for g, L in sel["only"]
+    ]
+    text = [" or ".join(parts)] if parts else []
+    if sel["g"]:
+        text.append("g in {" + ", ".join(f"{g:g}" for g in sel["g"]) + "}")
+    if sel["L"]:
+        text.append("L in {" + ", ".join(str(L) for L in sel["L"]) + "}")
+    return [f"Only the groups with {' and '.join(text)} were analysed.", ""]
+
+
+def runs_lines(meta: dict, groups: list[dict]) -> list[str]:
+    """Report sections of a combined analysis: the runs, and the runs and chains of each group.
+
+    ``groups``: records with ``g``, ``L`` and ``runs`` (see :func:`group_sources`); several
+    records of one (g, L) are listed once.
+    """
+    runs = meta.get("runs")
+    if runs is None:
+        return []
+    lines = [
+        "## Runs",
+        "",
+        "Every chain was checked against the config of its own run; chains with the same (g, L) "
+        "form one reweighting group, each chain a state of its own.",
+        "",
+        "| run | seed | directory |",
+        "|---|---|---|",
+    ]
+    lines += [f"| {r['label']} | {r['seed']} | `{r['run_dir']}` |" for r in runs]
+    lines += [
+        "",
+        "## Groups",
+        "",
+        "| g | L | run | chains | T | measurements |",
+        "|---|---|---|---|---|---|",
+    ]
+    seen = set()
+    for r in groups:
+        if (r["g"], r["L"]) in seen:
+            continue
+        seen.add((r["g"], r["L"]))
+        for src in r["runs"]:
+            lines.append(
+                f"| {r['g']:g} | {r['L']} | {src['run']} | {len(src['T'])} | "
+                f"{', '.join(f'{t:g}' for t in src['T'])} | {sum(src['n_meas'])} |"
+            )
+    return [*lines, ""]
+
+
 def summary_markdown(cfg: dict, payload: dict) -> str:
     meta = payload["meta"]
+    runs = meta.get("runs")  # combined analysis of several runs
+    seed = f"seed {cfg['seed']}" if runs is None else "the runs listed below"
     lines = [
         f"# E13 J1-J2 first-order diagnostics: `{cfg['name']}`",
         "",
-        f"Analysed {meta['created']} (critmc {meta['critmc_version']}); seed {cfg['seed']}, "
+        f"Analysed {meta['created']} (critmc {meta['critmc_version']}); {seed}, "
         f"J1 = {cfg['J1']:g}. Errors: jackknife over {meta['blocks']} blocks per chain through the "
         "MBAR reweighting. U = 2(1 - <m^4>/(2<m^2>^2)) of the stripe order parameter; "
         "C/N = beta^2 N(<e^2> - <e>^2); V = 1 - <E^4>/(3<E^2>^2). "
         f"P(e) bins: {meta['bin_quanta']} x 4|J1| in E. tau in sweeps.",
         "",
+    ]
+    lines += selection_lines(meta)
+    lines += runs_lines(meta, payload["sizes"])
+    lines += [
         "## Chains",
         "",
-        "| g | L | T | status | meas | tau_E | tau_m2 | N_eff | flags |",
-        "|---|---|---|---|---|---|---|---|---|",
+        f"{'| run ' if runs else ''}| g | L | T | status | meas | tau_E | tau_m2 | N_eff | flags |",
+        f"{'|---' if runs else ''}|---|---|---|---|---|---|---|---|---|",
     ]
     for r in payload["chains"]:
         lines.append(
+            f"{'| ' + r['run'] + ' ' if runs else ''}"
             f"| {r['g']:g} | {r['L']} | {r['T']:g} | {r['status']} | {r['n_meas']} | "
             f"{_fv(r.get('tau_E_sweeps'), r.get('dtau_E', 0) * r['every'] if 'dtau_E' in r else None)} | "
             f"{_fv(r.get('tau_m2_sweeps'), r.get('dtau_m2', 0) * r['every'] if 'dtau_m2' in r else None)} | "
@@ -1681,7 +2168,7 @@ def summary_markdown(cfg: dict, payload: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def plot(cfg: dict, sizes: list[dict], run_dir: Path) -> list[Path]:
+def plot(stem: str, sizes: list[dict], run_dir: Path) -> list[Path]:
     from critmc import plotting as P
 
     paths = []
@@ -1712,13 +2199,38 @@ def plot(cfg: dict, sizes: list[dict], run_dir: Path) -> list[Path]:
         axes[2].set_ylabel("P(e)")
         axes[2].set_title("c  P(e) at equal height (else C peak)")
         axes[2].legend(fontsize=7)
-        paths.append(P.save(fig, run_dir / f"e13_{cfg['name']}_g{g:g}.png"))
+        paths.append(P.save(fig, run_dir / f"{stem}_g{g:g}.png"))
     return paths
 
 
 # ---------------------------------------------------------------------------
 # command line
 # ---------------------------------------------------------------------------
+def add_run_arguments(p: argparse.ArgumentParser) -> None:
+    """The runs of an analysis and the selection of (g, L) groups (also for e13_fieldmix.py)."""
+    p.add_argument(
+        "runs",
+        nargs="+",
+        metavar="RUN",
+        help="config JSON file, or a run directory containing config.json; several runs are "
+        "combined: chains with the same (g, L) form one reweighting group",
+    )
+    p.add_argument(
+        "--name",
+        default=None,
+        help="write the results to <out>/NAME (default for several runs: their names joined by '+')",
+    )
+    p.add_argument(
+        "--only",
+        action="append",
+        metavar="g=G,L=L",
+        help="analyse only this (g, L) group ('g=G' or 'L=L' alone: all groups of that g or L); "
+        "may be repeated. The output files then carry the selection in their names",
+    )
+    p.add_argument("--g", type=float, nargs="+", default=None, help="analyse only these g")
+    p.add_argument("--L", type=int, nargs="+", default=None, help="analyse only these L")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="e13_j1j2.py",
@@ -1757,8 +2269,8 @@ def build_parser() -> argparse.ArgumentParser:
         "batched on one GPU (needs the 'cuda' extra, see experiments/e13_gpu.py)",
     )
 
-    a = sub.add_parser("analyze", help="analyse whatever the chains of a config have recorded")
-    a.add_argument("config", help="config JSON file, or a run directory containing config.json")
+    a = sub.add_parser("analyze", help="analyse whatever the chains of one or more runs recorded")
+    add_run_arguments(a)
     a.add_argument("--out", default=None, help=out_help)
     a.add_argument("--blocks", type=int, default=32, help="jackknife blocks per chain")
     a.add_argument(
@@ -1793,7 +2305,7 @@ def main(argv: list[str] | None = None) -> int:
     if not wants_help and all(a.startswith("-") or a.isdigit() for a in argv):
         # run_all.py calls every script with options such as --quick; E13 needs a config
         print(
-            f"{NAME}: config-driven study; use 'run CONFIG' or 'analyze CONFIG' (see --help). Nothing to do."
+            f"{NAME}: config-driven study; use 'run CONFIG' or 'analyze RUN [RUN ...]' (see --help). Nothing to do."
         )
         return 0
     args = build_parser().parse_args(argv)
