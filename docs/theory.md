@@ -98,6 +98,26 @@ which have additional $\Delta E = 0$ moves. `Simulation` therefore refuses
 sequential `metropolis` alone at $g = 0$. Random-order Metropolis and heat bath
 are irreducible and are the recommended updates.
 
+**GPU backend** (`kernels/j1j2_cuda.py`, optional: `pip install "critmc[cuda]"`).
+Colour the site $(x, y)$ by $c = (x \bmod 2) + 2\,(y \bmod 2)$. All eight $J_1$ and
+$J_2$ neighbours of a site differ from it in the parity of $x$ or of $y$, so for even
+$L \ge 4$ no two sites of a colour interact: the conditional distribution of one
+colour given the rest factorises, and all its sites can be drawn at once from the
+heat-bath probability $P(s_i = +1) = 1/(1 + e^{2\beta(J_1h_1 + J_2h_2)})$, with $h_1$,
+$h_2$ the sums over the nearest and the diagonal neighbours. A sweep draws the colours
+0, 1, 2, 3 in turn; each of the four steps leaves the Boltzmann weight invariant, and
+so does their product (which, like the typewriter sweep, satisfies balance but not
+detailed balance). The random numbers are Philox4x32-10 (Salmon et al. 2011), a
+counter-based generator: the 64-bit uniform integer $u$ of a site update is a function
+of (chain key; site, sweep number, colour) only, and $s_i = +1$ iff
+$u < \lfloor 2^{64}P\rfloor$, a threshold computed on the host in double precision.
+A chain is thus fully described by its spins and its sweep counter, does not depend
+on how chains are batched on the device, and resumes bit for bit. $A$, $B$, $M$,
+$M_x$, $M_y$ are recomputed exactly (integers) from the spins at every measurement.
+The GPU chain and the CPU typewriter chain are different Markov chains with the same
+stationary distribution: their results agree statistically
+(`experiments/e13_compare.py`), not bit by bit.
+
 ---
 
 ## 2. Markov-chain Monte Carlo
