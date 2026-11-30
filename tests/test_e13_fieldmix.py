@@ -218,7 +218,8 @@ def test_two_runs_form_one_group_per_g_and_L(two_runs, tmp_path, capsys):
     ra, rb = two_runs / "ra", two_runs / "rb"
     out = tmp_path / "out"
     assert fm.main([str(ra), str(rb), "--out", str(out), *OPTIONS]) == 0
-    assert "peak RSS" in capsys.readouterr().out
+    log = capsys.readouterr().out
+    assert "memory g=" in log and "peak RSS" in log
     assert not (ra / "fieldmix.json").exists() and not (rb / "fieldmix.json").exists()
     res = json.loads((out / "ra+rb" / "fieldmix.json").read_text())
     assert [r["label"] for r in res["meta"]["runs"]] == ["ra", "rb"] and "config" not in res["meta"]

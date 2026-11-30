@@ -1813,9 +1813,10 @@ class Memory:
 
     @staticmethod
     def peak_mb() -> float | None:
-        if resource is None:
+        getrusage = getattr(resource, "getrusage", None)
+        if getrusage is None:  # no usable ``resource`` module on this platform
             return None
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak = getrusage(resource.RUSAGE_SELF).ru_maxrss
         return peak / (1024.0**2 if sys.platform == "darwin" else 1024.0)
 
     @staticmethod
@@ -1828,10 +1829,11 @@ class Memory:
 
     def report(self, what: str) -> None:
         peak, now = self.peak_mb(), self.now_mb()
+        tail = "" if now is None else f", {now:.0f} MB now"
         if peak is None:
+            print(f"  memory {what}: peak RSS n/a{tail}", flush=True)
             return
         scope = "for this group" if self.per_group else "since the start"
-        tail = "" if now is None else f", {now:.0f} MB now"
         print(f"  memory {what}: peak RSS {peak:.0f} MB {scope}{tail}", flush=True)
 
 

@@ -364,7 +364,7 @@ def test_two_runs_are_combined_group_by_group(two_runs, tmp_path, capsys):
     out = tmp_path / "out"
     assert e13.main(["analyze", str(ra), str(rb), "--out", str(out), *ANALYSIS]) == 0
     log = capsys.readouterr().out
-    assert "peak RSS" in log and "run rb: seed 8" in log
+    assert "memory g=" in log and "peak RSS" in log and "run rb: seed 8" in log
     assert not (ra / "analysis.json").exists() and not (rb / "analysis.json").exists()
     res = json.loads((out / "ra+rb" / "analysis.json").read_text())
     meta = res["meta"]
