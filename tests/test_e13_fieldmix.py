@@ -188,3 +188,105 @@ def test_smoke_run_directory(tmp_path, capsys):
     res = json.loads((run_dir / "fieldmix.json").read_text())
     assert [r["T"] for r in res["results"]] == [1.05, 1.3, 1.05, 1.3]
     assert [r["T_outside_runs"] for r in res["results"]] == [False, True, False, True]
+
+
+# -- several runs ---------------------------------------------------------------------
+RUN_A = [{"g": 0.62, "L": 4, "T": [0.95, 1.05]}, {"g": 0.62, "L": 8, "T": [1.05]}]
+# other seed and temperatures; (g, L, T) = (0.62, 4, 1.05) is in both runs
+RUN_B = [{"g": 0.62, "L": 4, "T": [1.05, 1.15]}, {"g": 0.56, "L": 4, "T": [0.8]}]
+OPTIONS = ("--blocks", "4", "--s-grid", "21", "--no-plots")
+
+
+@pytest.fixture(scope="module")
+def two_runs(tmp_path_factory):
+    """Run directories ``ra`` (seed 7) and ``rb`` (seed 8) under one base directory."""
+    base = tmp_path_factory.mktemp("two_runs")
+    for name, seed, tasks in (("ra", 7, RUN_A), ("rb", 8, RUN_B)):
+        cfg = {"name": name, "seed": seed, "therm": 200, "sweeps": 4000, "every": 2, "tasks": tasks}
+        path = base / f"{name}.json"
+        path.write_text(json.dumps(cfg))
+        assert e13.main(["run", str(path), "--out", str(base), "--workers", "1"]) == 0
+    return base
+
+
+def numbers(rec: dict) -> dict:
+    skip = ("chains", "chains_not_used", "runs", "partial")
+    return {k: v for k, v in rec.items() if k not in skip}
+
+
+def test_two_runs_form_one_group_per_g_and_L(two_runs, tmp_path, capsys):
+    ra, rb = two_runs / "ra", two_runs / "rb"
+    out = tmp_path / "out"
+    assert fm.main([str(ra), str(rb), "--out", str(out), *OPTIONS]) == 0
+    log = capsys.readouterr().out
+    assert "memory g=" in log and "peak RSS" in log
+    assert not (ra / "fieldmix.json").exists() and not (rb / "fieldmix.json").exists()
+    res = json.loads((out / "ra+rb" / "fieldmix.json").read_text())
+    assert [r["label"] for r in res["meta"]["runs"]] == ["ra", "rb"] and "config" not in res["meta"]
+    # one record per distinct temperature of a group; T = 1.05 was simulated in both runs
+    assert [(r["g"], r["L"], r["T"]) for r in res["results"]] == [
+        (0.62, 4, 0.95),
+        (0.62, 4, 1.05),
+        (0.62, 4, 1.15),
+        (0.62, 8, 1.05),
+        (0.56, 4, 0.8),
+    ]
+    ids = ["ra/g0.62_L4_T0.95", "ra/g0.62_L4_T1.05", "rb/g0.62_L4_T1.05", "rb/g0.62_L4_T1.15"]
+    for r in res["results"][:3]:
+        assert r["chains"] == ids and r["T_runs"] == [0.95, 1.05, 1.05, 1.15]
+        assert r["n_samples"] == 8000 and r["n_meas"] == [2000] * 4 and not r["partial"]
+        assert [s["run"] for s in r["runs"]] == ["ra", "rb"]
+    assert res["results"][4]["chains"] == ["rb/g0.56_L4_T0.8"]
+    assert all(c["used"] for c in res["chains"]) and res["chains"][-1]["run"] == "rb"
+    # the group is the MBAR combination of exactly these four chains (integer A, B as stored)
+    items = []
+    for run_dir, temps in ((ra, (0.95, 1.05)), (rb, (1.05, 1.15))):
+        chains = e13.chains_of(e13.load_config(run_dir / "config.json"))
+        for c in (c for c in chains if (c.g, c.L) == (0.62, 4) and c.T in temps):
+            _, arrays = e13.read_chain(c, run_dir)
+            assert arrays["A"].dtype == np.int16
+            diag = e13.chain_diagnostics(*e13.chain_series(c, arrays), c.every, 4, 100.0)
+            items.append((c, arrays["A"], arrays["B"], diag))
+    opts = fm.Options(blocks=4, s_grid=21)
+    three = items[:2] + items[3:]
+    direct = fm._clean(fm.analyze_size(0.62, 4, items, [1.05], opts))[0]
+    assert items == []  # consumed: the caller keeps no second copy of the series
+    assert numbers(direct) == numbers(res["results"][1])
+    fewer = fm._clean(fm.analyze_size(0.62, 4, three, [1.05], opts))[0]
+    assert fewer["n_samples"] == 6000 and fewer["mixed"] != res["results"][1]["mixed"]
+    table = (out / "ra+rb" / "fieldmix.md").read_text()
+    assert "## Groups" in table and "| 0.62 | 4 | rb | 2 | 1.05, 1.15 | 4000 |" in table
+    # a selection of groups gets files of its own
+    assert fm.main([str(ra), str(rb), "--out", str(out), "--only", "L=8", *OPTIONS]) == 0
+    part = json.loads((out / "ra+rb" / "fieldmix_L8.json").read_text())
+    assert [numbers(r) for r in part["results"]] == [numbers(res["results"][3])]
+    assert part["meta"]["selection"]["only"] == [[None, 8]]
+    assert (out / "ra+rb" / "fieldmix_L8.md").exists()
+
+
+def test_one_run_equals_its_combined_form_and_foreign_chains_are_refused(
+    two_runs, tmp_path, capsys
+):
+    import shutil
+
+    ra, rb = tmp_path / "ra", tmp_path / "rb"
+    shutil.copytree(two_runs / "ra", ra)
+    shutil.copytree(two_runs / "rb", rb)
+    assert fm.main([str(ra), *OPTIONS]) == 0  # as before: results in the run directory
+    single = json.loads((ra / "fieldmix.json").read_text())
+    assert "config" in single["meta"] and "runs" not in single["meta"]
+    assert single["results"][0]["chains"] == ["g0.62_L4_T0.95", "g0.62_L4_T1.05"]
+    assert "run" not in single["chains"][0] and "runs" not in single["results"][0]
+    out = tmp_path / "out"
+    assert fm.main([str(ra), "--name", "solo", "--out", str(out), *OPTIONS]) == 0
+    solo = json.loads((out / "solo" / "fieldmix.json").read_text())
+    assert solo["results"][0]["chains"] == ["ra/g0.62_L4_T0.95", "ra/g0.62_L4_T1.05"]
+    assert [numbers(r) for r in solo["results"]] == [numbers(r) for r in single["results"]]
+    # the chain of ra under the same name in rb: refused by the check against rb's config
+    name = "g0.62_L4_T1.05.npz"
+    (rb / "chains" / name).write_bytes((ra / "chains" / name).read_bytes())
+    capsys.readouterr()
+    assert fm.main([str(ra), str(rb), "--out", str(out), *OPTIONS]) == 2
+    err = capsys.readouterr().err
+    assert "belongs to a different chain" in err and "seed: file has 7, config wants 8" in err
+    assert not (out / "ra+rb").exists()
