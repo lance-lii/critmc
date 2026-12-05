@@ -171,7 +171,17 @@ class Simulation:
             [[UPDATE_CODES[name], 1 if k is None else k] for name, k in rows], dtype=np.int64
         )
         self._auto_wolff = [r for r, (name, k) in enumerate(rows) if name == "wolff" and k is None]
-        self.state = model.initial_state(start, self.rng) if state is None else state.copy()
+        if state is None:
+            self.state = model.initial_state(start, self.rng)
+        else:
+            self.state = np.array(state)
+            expected = model.initial_state("ordered", self.rng).shape
+            if self.state.shape != expected:
+                # the kernels index the array without bounds checks, so a wrong shape would
+                # read and write outside it instead of failing
+                raise ValueError(
+                    f"state has shape {self.state.shape}, but {model!r} needs shape {expected}"
+                )
         self.start = "given" if state is not None else start
         self.ws = Workspace(model.n_sites)
         self.running = model.begin(self.state)
