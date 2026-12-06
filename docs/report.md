@@ -444,11 +444,21 @@ $L\times L$ torus (exact, from Kaufman's solution):
 | Heat bath $A_E$ | 0.59(1) | 0.43(4) | 0.37(3) | 0.30(4) | 0.25(2) |
 | Heat bath $A_E\,c$ | 0.68(1) | 0.65(5) | 0.68(6) | 0.66(8) | 0.62(6) |
 
-A plausible reading: the logarithm in $c$ adds up equal contributions to the
-energy fluctuations from every length scale between the lattice spacing and
-$L$, and only the largest scale needs $L^z$ sweeps to relax. The integrated
+Why the share should fall like $1/c$ is our own heuristic; we found no
+published derivation for local dynamics. Two established facts support it.
+First, in the spectral decomposition of a reversible chain the integrated
+time of an observable is a weighted sum over modes,
+$\tau_\text{int}\approx\sum_k A_k\tau_k$, so a slowest mode with share
+$A_E$ contributes $A_E\,\tau_\text{exp}$ (Sokal 1997). Second, for
+Swendsen–Wang dynamics a rigorous link between the energy's autocorrelation
+and the specific heat is known, $\tau_\text{int}(E)\ge\text{const}\times c$
+(Li & Sokal 1989); no analogue is known to us for local updates. The
+heuristic: the logarithm in $c$ adds up equal contributions to the energy
+fluctuations from every length scale between the lattice spacing and $L$,
+and only the largest scale needs $L^z$ sweeps to relax. The integrated
 time, which weights each scale by its share, then grows like
-$\tau_\text{int}(E)\propto L^z/c(L)$. On a log-log plot the factor $1/c$
+$\tau_\text{int}(E)\propto L^z/c(L)$. The data below are consistent with
+this, but they do not prove it. On a log-log plot the factor $1/c$
 lowers the slope by $\Delta\ln c/\Delta\ln L$, which is 0.25 between
 $L = 16$ and 128, so a pure $L^{2.17}/c$ law would be fitted as $z = 1.91$.
 Multiplying the measured times by $c(L)$ removes the factor:
@@ -834,9 +844,11 @@ campaign resumes where it stopped.
 * H. G. Katzgraber, M. Körner, A. P. Young, *Phys. Rev. B* **73**, 224432 (2006).
 * B. Kaufman, *Phys. Rev.* **76**, 1232 (1949).
 * F. Kos, D. Poland, D. Simmons-Duffin, A. Vichi, *JHEP* **08**, 036 (2016).
+* X.-J. Li, A. D. Sokal, *Phys. Rev. Lett.* **63**, 827 (1989).
 * M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. Lett.* **76**, 4548 (1996); *Phys. Rev. B* **62**, 1089 (2000).
 * L. Onsager, *Phys. Rev.* **65**, 117 (1944).
 * M. R. Shirts, J. D. Chodera, *J. Chem. Phys.* **129**, 124105 (2008).
+* A. D. Sokal, in *Functional Integration*, NATO ASI Series B **361**, 131 (Plenum, New York, 1997).
 * F. Wang, D. P. Landau, *Phys. Rev. Lett.* **86**, 2050 (2001).
 * H. Weber, P. Minnhagen, *Phys. Rev. B* **37**, 5986 (1988).
 * U. Wolff, *Phys. Rev. Lett.* **62**, 361 (1989); *Comput. Phys. Commun.* **156**, 143 (2004).
