@@ -11,19 +11,27 @@ bath, over-relaxation, Wolff and Swendsen–Wang cluster updates, Wang–Landau,
 multicanonical sampling, parallel tempering) with exact finite-size solutions
 and an error-propagating analysis pipeline (Γ-method, blocking, jackknife
 through multi-histogram reweighting, bootstrap over disorder). Eleven studies
-use it:
+use it, E01–E10 and E12; E11 only draws the configuration figures. The table
+gives the headline result of each study that has one (E10 measures throughput,
+§13):
 
 | study | result | reference |
 |---|---|---|
-| validation, 2D Ising 16×16 | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
-| exact g(E), Fisher zeros | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
-| 2D Ising FSS, L ≤ 256 | 1/ν = 0.9991(18), γ/ν = 1.75047(39), β/ν = 0.12480(24), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
-| dynamics | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW = 0.22(1), z_Wolff = 0.16(1) (all from m²) | 2.1667(5), ≈ 0.25 |
-| Wang–Landau | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
-| q = 10 Potts | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
-| XY model | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
-| 3D Ising | β_c = 0.2216505(39), 1/ν = 1.591(13), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
-| 3D EA spin glass | T_c = 0.938(54), ν = 2.19(20) | 0.951(9), 2.44(9) |
+| validation, 2D Ising 16×16 (E01) | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
+| calibration, 200 seeds (E12) | no bias in the mean at any of 20 temperatures; Γ-method errors right to within 2 %, except 3.4 % too small for the heat-bath specific heat | 0, 1 |
+| exact g(E), Fisher zeros (E02) | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
+| 2D Ising FSS, L ≤ 256 (E03) | 1/ν = 0.9991(18), γ/ν = 1.75047(39), β/ν = 0.12480(24), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
+| dynamics (E04) | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW = 0.22(1), z_Wolff = 0.16(1) (all from m²) | 2.1667(5), ≈ 0.25 |
+| Wang–Landau (E05) | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
+| q = 10 Potts (E06) | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
+| XY model (E07) | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
+| 3D Ising (E08) | β_c = 0.2216505(39), 1/ν = 1.591(13), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
+| 3D EA spin glass (E09) | T_c = 0.938(54), ν = 2.19(20) | 0.951(9), 2.44(9) |
+
+A twelfth study, E13 (first-order diagnostics of the frustrated J1–J2 Ising
+model, with an optional GPU backend), is in progress. Its code, tests and
+configuration format are in the repository, but it has no stored results yet
+and this report does not cover it.
 
 Wherever an exact result exists the agreement is within statistical errors
 (typically ≤ 1.5σ). Where the agreement fails, the report shows why:
