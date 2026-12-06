@@ -110,6 +110,13 @@ _critmc 1.0.0, seed 20260924._
 | Swendsen–Wang | 2.597(56) | 3.191(75) | 4.01(10) | 4.95(14) | 6.04(19) | 6.92(23) |
 | Wolff | 1.127(20) | 1.514(25) | 1.840(35) | 2.267(42) | 2.757(61) | 3.253(73) |
 
+| τ_int(m²) | L=8 | L=16 | L=32 | L=64 | L=128 | L=256 |
+|---|---|---|---|---|---|---|
+| Metropolis | 2.938(66) | 8.54(31) | 36.9(19) | 172.7(94) | 682(37) | — |
+| Heat bath | 6.41(20) | 24.0(14) | 120(10) | 552(49) | 2130(190) | — |
+| Swendsen–Wang | 2.557(55) | 3.064(70) | 3.662(91) | 4.31(12) | 4.96(14) | 5.52(17) |
+| Wolff | 1.017(18) | 1.304(20) | 1.476(25) | 1.709(29) | 1.822(33) | 2.039(37) |
+
 **Why the energy's exponent is lower (local algorithms).** The slowest mode relaxes in τ_exp; it carries the share A_E of the energy's fluctuations, and A_E·c is roughly constant (c: exact specific heat of the L×L torus).
 
 | algorithm | L | c | τ_exp from m² | τ_exp from E | A_m² | A_E | A_E·c |
@@ -159,7 +166,7 @@ _critmc 1.0.0, seed 20260924._
 | latent heat | phase-conditional means, Δe + b/L | 0.6729(97) | 0.696049 | -2.4σ |
 | β_c | equal weight, β_c + b/L² | 1.42561(33) | 1.4260624 | -1.4σ |
 | β_c | equal height, + b/L² + c/L⁴ | 1.42520(59) | 1.4260624 | -1.5σ |
-| 2σ_od | ln(P_max/P_min)/L, + b/L | 0.0921(90) | — |  |
+| 2σ_od = 1/ξ_d | ln(P_max/P_min)/L, + b/L | 0.0921(90) | 0.09470 | -0.3σ |
 
 ## E07 — BKT transition of the XY model
 _critmc 1.0.0, seed 20260924._

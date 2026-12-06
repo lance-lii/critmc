@@ -169,6 +169,15 @@ def test_potts_exact_values():
     assert potts.beta_c(2) / 2 == pytest.approx(onsager.BETA_C)
 
 
+def test_potts_interface_tension_matches_published_correlation_lengths():
+    # xi_d at beta_c, Buffenoir & Wallon (1993) as tabulated by Janke (hep-lat/9410021)
+    for q, xi in [(7, 48.095907), (10, 10.559519), (15, 4.180954), (20, 2.695502)]:
+        assert potts.disordered_correlation_length(q) == pytest.approx(xi, rel=1e-7)
+        assert potts.interface_tension(q) == pytest.approx(1 / xi, rel=1e-7)
+    with pytest.raises(ValueError, match="q > 4"):
+        potts.interface_tension(4)
+
+
 def test_on_chain_limits():
     from scipy.special import iv
 
