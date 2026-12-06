@@ -17,7 +17,7 @@ use it:
 |---|---|---|
 | validation, 2D Ising 16×16 | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
 | exact g(E), Fisher zeros | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
-| 2D Ising FSS, L ≤ 256 | 1/ν = 0.9991(18), γ/ν = 1.75047(39), β/ν = 0.12480(24), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
+| 2D Ising FSS, L ≤ 256 | 1/ν = 0.9991(34), γ/ν = 1.7505(11), β/ν = 0.1248(6) (errors × √(χ²/dof)), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
 | dynamics | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW, z_Wolff ≈ 0.2–0.3 | 2.1667(5), ≈ 0.25 |
 | Wang–Landau | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
 | q = 10 Potts | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
@@ -343,21 +343,26 @@ demonstrated bias; the data collapse below shows the same tendency.
 **Exponents.** Fits $y = aL^{x}$ for $L\ge16$ at the exact $\beta_c$ (panel
 titles give the exact values):
 
-| quantity | estimator | Monte Carlo | exact | deviation | χ²/dof |
-|---|---|---|---|---|---|
-| 1/ν | dU/dβ | 0.9991(18) | 1 | −0.5σ | 10.6/3 |
-| 1/ν | d ln⟨m²⟩/dβ, with background | 1.0018(20) | 1 | +0.9σ | 10.4/3 |
-| γ/ν | χ = βN⟨m²⟩ | 1.75047(39) | 1.75 | +1.2σ | 24.0/3 |
-| γ/ν | χ, with background | 1.74933(52) | 1.75 | −1.3σ | 14.5/3 |
-| β/ν | ⟨\|m\|⟩ | 0.12480(24) | 0.125 | −0.9σ | 21.6/3 |
-| A | c_max = A ln L + B + D/L | 0.4980(47) | 0.49454 | +0.7σ | — |
+| quantity | estimator | Monte Carlo | χ²/dof | error × √(χ²/dof) | exact | deviation |
+|---|---|---|---|---|---|---|
+| 1/ν | dU/dβ | 0.9991(18) | 10.6/3 | 0.9991(34) | 1 | −0.2σ |
+| 1/ν | d ln⟨m²⟩/dβ, with background | 1.0018(20) | 10.4/3 | 1.0018(37) | 1 | +0.5σ |
+| γ/ν | χ = βN⟨m²⟩ | 1.75047(39) | 24.0/3 | 1.7505(11) | 1.75 | +0.4σ |
+| γ/ν | χ, with background | 1.74933(52) | 14.5/3 | 1.7493(11) | 1.75 | −0.6σ |
+| β/ν | ⟨\|m\|⟩ | 0.12480(24) | 21.6/3 | 0.12480(64) | 0.125 | −0.3σ |
+| A | c_max = A ln L + B + D/L | 0.4980(47) | — | — | 0.49454 | +0.7σ |
 
 ![Scaling at the critical point](figures/e03_ising2d_fss_scaling.png)
 
-All exponents agree with the exact values to within 1.3σ at a relative
-precision of $2\times10^{-4}$–$2\times10^{-3}$. The χ²/dof values of 3–8 are
-informative rather than alarming. With errors of $4\times10^{-4}$ on γ/ν, the
-data resolve the sub-leading terms of the scaling forms. The plain
+The fits have χ²/dof between 3.5 and 8: with errors of $4\times10^{-4}$ on
+γ/ν, the data resolve sub-leading terms that a pure power law does not
+contain, so the fitted form is rejected and its statistical error alone
+understates the uncertainty of the exponent. Since every $L$ is an
+independent run, the standard remedy applies: the error is multiplied by the
+scale factor $\sqrt{\chi^2/\text{dof}}$ (1.9–2.8 here). With these errors all
+exponents agree with the exact values to within 0.6σ at a relative
+precision of $5\times10^{-4}$–$5\times10^{-3}$; with the unscaled errors
+the deviations would be up to 1.3σ. The plain
 $\partial_\beta\ln\langle m^2\rangle$ fit, for example, gives $1/\nu = 1.036$,
 and only the analytic background term brings it to 1.002. Two further
 estimators illustrate the same point:
@@ -739,8 +744,9 @@ of the pipeline against exact answers:
   finite-size specific heat at six sizes, with one 2.8σ deviation (E03);
 * the reweighting: the MBAR free energies agree with $\ln Z$ from Kaufman's
   formula (unit tests);
-* the finite-size-scaling machinery: all exponents recovered to within 1.3σ
-  at $10^{-4}$–$10^{-3}$ precision (E03).
+* the finite-size-scaling machinery: all exponents recovered to within 0.6σ
+  at $5\times10^{-4}$–$5\times10^{-3}$ precision, with errors scaled by
+  $\sqrt{\chi^2/\text{dof}}$ (E03).
 
 Without that calibration the results for the XY model, the 3D Ising model and
 the spin glass would carry much less weight.

@@ -20,7 +20,7 @@ disorder-averaged 3D spin-glass campaign.
 |---|---|---|---|
 | 2D Ising, 16×16 | 160 pulls vs Kaufman's exact solution | mean +0.12, sd 0.93 | 𝒩(0, 1) |
 | 2D Ising (exact) | 1/ν from Fisher zeros up to L = 512 | 1.00013 (local, L = 384–512) | 1 |
-| 2D Ising, L ≤ 256 | 1/ν · γ/ν · β/ν | 0.9991(18) · 1.75047(39) · 0.12480(24) | 1 · 7/4 · 1/8 |
+| 2D Ising, L ≤ 256 | 1/ν · γ/ν · β/ν (errors × √(χ²/dof)) | 0.9991(34) · 1.7505(11) · 0.1248(6) | 1 · 7/4 · 1/8 |
 | 2D Ising | β_c from Binder crossings | 0.440714(16) | 0.4406868 |
 | 2D Ising dynamics | z, Metropolis / Wolff | 2.12(3) / 0.16–0.28 | 2.1667(5) / ≈ 0.25 |
 | q = 10 Potts | latent heat (multicanonical) | 0.6937(51) | 0.696049 (Baxter) |
