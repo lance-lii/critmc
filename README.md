@@ -158,6 +158,7 @@ into [`docs/results_tables.md`](docs/results_tables.md).
 | E10 benchmarks | Kernel throughput |
 | E11 snapshots | What the Ising and BKT transitions look like (configurations and vortices; figure only) |
 | E12 calibration | E01 repeated with 200 seeds: is any sampler biased, and how far off are the error bars? |
+| E13 J1–J2 (in progress) | First-order diagnostics of the frustrated J1–J2 Ising model; config-driven campaign (`experiments/e13_configs/`), no stored results yet |
 
 ## Documentation
 
@@ -166,7 +167,8 @@ into [`docs/results_tables.md`](docs/results_tables.md).
   density-of-states method, Fisher zeros, flat-histogram methods, parallel
   tempering, error analysis, reweighting and finite-size scaling.
 * [`docs/report.md`](docs/report.md) — the scientific report: methods,
-  results, systematic effects and discussion for all eleven studies.
+  results, systematic effects and discussion for the eleven finished studies
+  (E01–E10, E12; E11 draws figures, E13 is in progress).
 * [`docs/results_tables.md`](docs/results_tables.md) — generated tables.
 
 ## Repository layout
@@ -174,7 +176,7 @@ into [`docs/results_tables.md`](docs/results_tables.md).
 ```
 src/critmc/          library (kernels, models, drivers, exact, stats, analysis)
 tests/               pytest suite (statistical tests against exact results)
-experiments/         the studies (E01–E12), run_all.py and the table generator
+experiments/         the studies (E01–E13), run_all.py and the table generator
 examples/            short scripts showing the API
 docs/                theory, report, figures, generated tables
 results/             numerical results of the studies (JSON)

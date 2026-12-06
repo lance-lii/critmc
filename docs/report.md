@@ -11,19 +11,27 @@ bath, over-relaxation, Wolff and Swendsen–Wang cluster updates, Wang–Landau,
 multicanonical sampling, parallel tempering) with exact finite-size solutions
 and an error-propagating analysis pipeline (Γ-method, blocking, jackknife
 through multi-histogram reweighting, bootstrap over disorder). Eleven studies
-use it:
+use it, E01–E10 and E12; E11 only draws the configuration figures. The table
+gives the headline result of each study that has one (E10 measures throughput,
+§13):
 
 | study | result | reference |
 |---|---|---|
-| validation, 2D Ising 16×16 | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
-| exact g(E), Fisher zeros | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
-| 2D Ising FSS, L ≤ 256 | 1/ν = 0.9991(34), γ/ν = 1.7505(11), β/ν = 0.1248(6) (errors × √(χ²/dof)), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
-| dynamics | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW, z_Wolff ≈ 0.2–0.3 | 2.1667(5), ≈ 0.25 |
-| Wang–Landau | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
-| q = 10 Potts | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
-| XY model | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
-| 3D Ising | β_c = 0.2216505(39), 1/ν = 1.591(13), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
-| 3D EA spin glass | T_c = 0.938(54), ν = 2.19(20) | 0.951(9), 2.44(9) |
+| validation, 2D Ising 16×16 (E01) | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
+| calibration, 200 seeds (E12) | no bias in the mean at any of 20 temperatures; Γ-method errors right to within 2 %, except 3.4 % too small for the heat-bath specific heat | 0, 1 |
+| exact g(E), Fisher zeros (E02) | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
+| 2D Ising FSS, L ≤ 256 (E03) | 1/ν = 0.9991(34), γ/ν = 1.7505(11), β/ν = 0.1248(6) (errors × √(χ²/dof)), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
+| dynamics (E04) | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW = 0.22(1), z_Wolff = 0.16(1) (all from m²) | 2.1667(5), ≈ 0.25 |
+| Wang–Landau (E05) | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
+| q = 10 Potts (E06) | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
+| XY model (E07) | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
+| 3D Ising (E08) | β_c = 0.2216505(39), 1/ν = 1.591(13), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
+| 3D EA spin glass (E09) | T_c = 0.938(54), ν = 2.19(20) | 0.951(9), 2.44(9) |
+
+A twelfth study, E13 (first-order diagnostics of the frustrated J1–J2 Ising
+model, with an optional GPU backend), is in progress. Its code, tests and
+configuration format are in the repository, but it has no stored results yet
+and this report does not cover it.
 
 Wherever an exact result exists the agreement is within statistical errors
 (typically ≤ 1.5σ). Where the agreement fails, the report shows why:
@@ -449,11 +457,21 @@ $L\times L$ torus (exact, from Kaufman's solution):
 | Heat bath $A_E$ | 0.59(1) | 0.43(4) | 0.37(3) | 0.30(4) | 0.25(2) |
 | Heat bath $A_E\,c$ | 0.68(1) | 0.65(5) | 0.68(6) | 0.66(8) | 0.62(6) |
 
-A plausible reading: the logarithm in $c$ adds up equal contributions to the
-energy fluctuations from every length scale between the lattice spacing and
-$L$, and only the largest scale needs $L^z$ sweeps to relax. The integrated
+Why the share should fall like $1/c$ is our own heuristic; we found no
+published derivation for local dynamics. Two established facts support it.
+First, in the spectral decomposition of a reversible chain the integrated
+time of an observable is a weighted sum over modes,
+$\tau_\text{int}\approx\sum_k A_k\tau_k$, so a slowest mode with share
+$A_E$ contributes $A_E\,\tau_\text{exp}$ (Sokal 1997). Second, for
+Swendsen–Wang dynamics a rigorous link between the energy's autocorrelation
+and the specific heat is known, $\tau_\text{int}(E)\ge\text{const}\times c$
+(Li & Sokal 1989); no analogue is known to us for local updates. The
+heuristic: the logarithm in $c$ adds up equal contributions to the energy
+fluctuations from every length scale between the lattice spacing and $L$,
+and only the largest scale needs $L^z$ sweeps to relax. The integrated
 time, which weights each scale by its share, then grows like
-$\tau_\text{int}(E)\propto L^z/c(L)$. On a log-log plot the factor $1/c$
+$\tau_\text{int}(E)\propto L^z/c(L)$. The data below are consistent with
+this, but they do not prove it. On a log-log plot the factor $1/c$
 lowers the slope by $\Delta\ln c/\Delta\ln L$, which is 0.25 between
 $L = 16$ and 128, so a pure $L^{2.17}/c$ law would be fitted as $z = 1.91$.
 Multiplying the measured times by $c(L)$ removes the factor:
@@ -471,8 +489,11 @@ decay time itself gives agrees with the one from $m^2$.
 
 Heat bath is about three times slower
 than sequential Metropolis at equal sweep count. Both cluster algorithms
-remove critical slowing down almost completely, with $z\approx0.2$–$0.3$ in
-sweep units. At $L = 128$ one Wolff sweep equivalent decorrelates the
+remove critical slowing down almost completely: in sweep units $z$ lies
+between 0.16 and 0.29, depending on the algorithm and the observable. The
+Wolff value from $m^2$, 0.16(1), is well below the ≈ 0.25 of the literature.
+Its $\tau_\text{int}$ grows by only a factor 1.6 between $L = 16$ and 256,
+so a power-law fit over this range is sensitive to corrections to scaling. At $L = 128$ one Wolff sweep equivalent decorrelates the
 magnetisation about 375 times faster than a Metropolis sweep, and the ratio
 grows as $L^{1.96}$. This is why all finite-size-scaling studies in this report
 use cluster updates.
@@ -547,7 +568,10 @@ whole analysis per block.
 | 2σ_od | valley depth, + b/L | 0.092(9) | 0.0947 ᵃ | −0.3σ |
 
 ᵃ $2\sigma_{od}$ equals the inverse disordered-phase correlation length at the
-transition, which is known exactly (Borgs & Janke 1992).
+transition, which is known exactly (Buffenoir & Wallon 1993; Borgs & Janke
+1992); `critmc.exact.potts.interface_tension` evaluates it. Strictly, the
+formula is an upper bound that becomes exact when the disordered phase wets
+the order–order interface completely.
 
 ![q = 10 Potts model](figures/e06_potts_first_order_overview.png)
 
@@ -658,9 +682,10 @@ corrections that a single $L^{-\omega}$ term cannot absorb at these sizes.
 landscape rugged, and single-spin dynamics freeze long before the
 transition. Every observable must also be averaged over disorder
 realisations, whose sample-to-sample fluctuations dominate the error budget.
-The spin-glass transition of the 3D model with Gaussian couplings was only
-established convincingly with dimensionless correlation-length crossings
-(Ballesteros *et al.* 2000; Katzgraber, Körner & Young 2006).
+The 3D spin-glass transition was established convincingly only with
+crossings of the dimensionless correlation length, first for binary ±J
+couplings (Ballesteros *et al.* 2000) and then for the Gaussian couplings
+studied here (Katzgraber, Körner & Young 2006).
 
 **Setup.** Parallel tempering with two independent replica sets per
 temperature (16–24 temperatures between 0.6 and 2.0, geometric spacing,
@@ -825,6 +850,7 @@ campaign resumes where it stopped.
 * B. A. Berg, T. Neuhaus, *Phys. Rev. Lett.* **68**, 9 (1992).
 * H. G. Ballesteros *et al.*, *Phys. Rev. B* **62**, 14237 (2000).
 * C. Borgs, W. Janke, *J. Phys. I France* **2**, 2011 (1992).
+* E. Buffenoir, S. Wallon, *J. Phys. A* **26**, 3045 (1993).
 * M. S. S. Challa, D. P. Landau, K. Binder, *Phys. Rev. B* **34**, 1841 (1986).
 * P. D. Coddington, C. F. Baillie, *Phys. Rev. Lett.* **68**, 962 (1992).
 * A. E. Ferdinand, M. E. Fisher, *Phys. Rev.* **185**, 832 (1969).
@@ -835,9 +861,11 @@ campaign resumes where it stopped.
 * H. G. Katzgraber, M. Körner, A. P. Young, *Phys. Rev. B* **73**, 224432 (2006).
 * B. Kaufman, *Phys. Rev.* **76**, 1232 (1949).
 * F. Kos, D. Poland, D. Simmons-Duffin, A. Vichi, *JHEP* **08**, 036 (2016).
+* X.-J. Li, A. D. Sokal, *Phys. Rev. Lett.* **63**, 827 (1989).
 * M. P. Nightingale, H. W. J. Blöte, *Phys. Rev. Lett.* **76**, 4548 (1996); *Phys. Rev. B* **62**, 1089 (2000).
 * L. Onsager, *Phys. Rev.* **65**, 117 (1944).
 * M. R. Shirts, J. D. Chodera, *J. Chem. Phys.* **129**, 124105 (2008).
+* A. D. Sokal, in *Functional Integration*, NATO ASI Series B **361**, 131 (Plenum, New York, 1997).
 * F. Wang, D. P. Landau, *Phys. Rev. Lett.* **86**, 2050 (2001).
 * H. Weber, P. Minnhagen, *Phys. Rev. B* **37**, 5986 (1988).
 * U. Wolff, *Phys. Rev. Lett.* **62**, 361 (1989); *Comput. Phys. Commun.* **156**, 143 (2004).

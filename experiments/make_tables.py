@@ -14,6 +14,7 @@ import json
 import numpy as np
 from common import RESULTS, ROOT
 
+from critmc.exact import potts
 from critmc.fss import format_value as fv
 
 
@@ -218,6 +219,12 @@ def e04(r) -> str:
         d = dict(zip(t["L"], zip(t["tau_e"], t["dtau_e"])))
         rows.append([names[algo]] + [fv(*d[L]) if L in d else "—" for L in sizes])
     s += table(["τ_int(E)"] + [f"L={L}" for L in sizes], rows)
+    s += "\n"
+    rows = []
+    for algo, t in r["table"].items():
+        d = dict(zip(t["L"], zip(t["tau_m2"], t["dtau_m2"])))
+        rows.append([names[algo]] + [fv(*d[L]) if L in d else "—" for L in sizes])
+    s += table(["τ_int(m²)"] + [f"L={L}" for L in sizes], rows)
     slow = r.get("slow_mode")
     if slow:
         s += (
@@ -354,7 +361,13 @@ def e06(r) -> str:
             row(
                 "β_c", "equal height, + b/L² + c/L⁴", bc["equal_height_fit"], bc["exact"], "{:.7f}"
             ),
-            ["2σ_od", "ln(P_max/P_min)/L, + b/L", pv(r["interface"]["two_sigma_fit"]), "—", ""],
+            row(
+                "2σ_od = 1/ξ_d",
+                "ln(P_max/P_min)/L, + b/L",
+                r["interface"]["two_sigma_fit"],
+                potts.interface_tension(int(r["q"])),
+                "{:.5f}",
+            ),
         ],
     )
     return s
