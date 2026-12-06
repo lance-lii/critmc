@@ -653,9 +653,10 @@ corrections that a single $L^{-\omega}$ term cannot absorb at these sizes.
 landscape rugged, and single-spin dynamics freeze long before the
 transition. Every observable must also be averaged over disorder
 realisations, whose sample-to-sample fluctuations dominate the error budget.
-The spin-glass transition of the 3D model with Gaussian couplings was only
-established convincingly with dimensionless correlation-length crossings
-(Ballesteros *et al.* 2000; Katzgraber, Körner & Young 2006).
+The 3D spin-glass transition was established convincingly only with
+crossings of the dimensionless correlation length, first for binary ±J
+couplings (Ballesteros *et al.* 2000) and then for the Gaussian couplings
+studied here (Katzgraber, Körner & Young 2006).
 
 **Setup.** Parallel tempering with two independent replica sets per
 temperature (16–24 temperatures between 0.6 and 2.0, geometric spacing,
