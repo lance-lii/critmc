@@ -108,8 +108,22 @@ def e03(r) -> str:
     ex = r["exact"]
     rows = []
 
-    def add(q, method, pair, exact):
-        rows.append([q, method, pv(pair), f"{exact:.6g}", dev(pair[0], pair[1], exact)])
+    def add(q, method, pair, exact, chi2=None, dof=None):
+        row = [q, method, pv(pair), f"{exact:.6g}", dev(pair[0], pair[1], exact)]
+        if chi2 is None or not dof:
+            row += ["—", "", ""]
+        else:
+            # PDG scale factor: a fit with chi2/dof > 1 has its error inflated by
+            # sqrt(chi2/dof); the sizes are independent runs, so chi2 is meaningful.
+            scaled = pair[1] * max(1.0, float(np.sqrt(chi2 / dof)))
+            row += [f"{chi2:.1f}/{dof}", pv([pair[0], scaled]), dev(pair[0], scaled, exact)]
+        rows.append(row)
+
+    def addfit(q, method, fit, exact, sign=1.0):
+        add(q, method, [sign * fit["exponent"], fit["error"]], exact, fit["chi2"], fit["dof"])
+
+    def addbg(q, method, bg, exact):
+        add(q, method, bg[:2], exact, bg[2], bg[3])
 
     if "beta_c_from_crossings" in r:
         b = r["beta_c_from_crossings"]
@@ -117,23 +131,40 @@ def e03(r) -> str:
     add("β_c", "χ′ peak shift", r["peak_fits"]["shift"]["beta_c"], ex["beta_c"])
     add("β_c", "Binder collapse", r["collapse"]["binder"]["beta_c"], ex["beta_c"])
     f = r["fits_at_beta_c"]
-    add("1/ν", "dU/dβ at β_c", [f["dU"]["exponent"], f["dU"]["error"]], 1.0)
-    add("1/ν", "d ln⟨m²⟩/dβ at β_c", [f["dlogm2"]["exponent"], f["dlogm2"]["error"]], 1.0)
+    addfit("1/ν", "dU/dβ at β_c", f["dU"], 1.0)
+    addfit("1/ν", "d ln⟨m²⟩/dβ at β_c", f["dlogm2"], 1.0)
     if "background" in f["dlogm2"]:
-        add("1/ν", "d ln⟨m²⟩/dβ, with background", f["dlogm2"]["background"][:2], 1.0)
+        addbg("1/ν", "d ln⟨m²⟩/dβ, with background", f["dlogm2"]["background"], 1.0)
     add("1/ν", "χ′ peak shift", r["peak_fits"]["shift"]["inv_nu"], 1.0)
     add("1/ν", "Binder collapse", r["collapse"]["binder"]["inv_nu"], 1.0)
-    add("γ/ν", "χ at β_c", [f["chi0"]["exponent"], f["chi0"]["error"]], ex["gamma_over_nu"])
+    addfit("γ/ν", "χ at β_c", f["chi0"], ex["gamma_over_nu"])
     if "background" in f["chi0"]:
-        add("γ/ν", "χ at β_c, with background", f["chi0"]["background"][:2], ex["gamma_over_nu"])
+        addbg("γ/ν", "χ at β_c, with background", f["chi0"]["background"], ex["gamma_over_nu"])
     g = r["peak_fits"]["gamma_over_nu"]
     add("γ/ν", "χ′ peak height", [g[0], g[1]], ex["gamma_over_nu"])
     add("γ/ν", "χ collapse", r["collapse"]["chi"]["gamma_over_nu"], ex["gamma_over_nu"])
-    add("β/ν", "⟨|m|⟩ at β_c", [-f["absm"]["exponent"], f["absm"]["error"]], ex["beta_over_nu"])
+    addfit("β/ν", "⟨|m|⟩ at β_c", f["absm"], ex["beta_over_nu"], sign=-1.0)
     add("U*", "largest crossing pair", r["U_star_largest"], ex["U_star"])
     c = r["peak_fits"]["c_log_amplitude"]
     add("A (c ~ A ln L)", "specific-heat maxima, + D/L", [c[0], c[1]], ex["c_amplitude"])
-    s = table(["quantity", "estimator", "Monte Carlo", "exact", "deviation"], rows)
+    s = table(
+        [
+            "quantity",
+            "estimator",
+            "Monte Carlo",
+            "exact",
+            "deviation",
+            "fit χ²/dof",
+            "error × √(χ²/dof)",
+            "deviation (scaled)",
+        ],
+        rows,
+    )
+    s += (
+        "\nFor the power-law fits at β_c the last two columns inflate the error by the"
+        " scale factor √(χ²/dof) (when > 1), since χ²/dof well above 1 means the"
+        " fitted form does not describe the data to their statistical precision.\n"
+    )
     s += "\n**Observables at the exact β_c** (c compared with Kaufman's exact finite-L value)\n\n"
     rows = []
     for L, o in r["at_beta_c"].items():

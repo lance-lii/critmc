@@ -50,23 +50,25 @@ Specific-heat amplitude from exact c_max(L), L = 16–2048, fitted with A ln L +
 ## E03 — finite-size scaling of the 2D Ising model
 _critmc 1.0.0, seed 20260924._
 
-| quantity | estimator | Monte Carlo | exact | deviation |
-|---|---|---|---|---|
-| β_c | Binder crossings, drift ∝ L⁻³ | 0.440716(13) | 0.440687 | +2.4σ |
-| β_c | χ′ peak shift | 0.440865(33) | 0.440687 | +5.4σ |
-| β_c | Binder collapse | 0.4407149(68) | 0.440687 | +4.1σ |
-| 1/ν | dU/dβ at β_c | 0.9991(18) | 1 | -0.5σ |
-| 1/ν | d ln⟨m²⟩/dβ at β_c | 1.0356(11) | 1 | +32.1σ |
-| 1/ν | d ln⟨m²⟩/dβ, with background | 1.0018(20) | 1 | +0.9σ |
-| 1/ν | χ′ peak shift | 0.9545(48) | 1 | -9.4σ |
-| 1/ν | Binder collapse | 0.9981(18) | 1 | -1.1σ |
-| γ/ν | χ at β_c | 1.75047(39) | 1.75 | +1.2σ |
-| γ/ν | χ at β_c, with background | 1.74933(52) | 1.75 | -1.3σ |
-| γ/ν | χ′ peak height | 1.7590(10) | 1.75 | +8.9σ |
-| γ/ν | χ collapse | 1.75064(37) | 1.75 | +1.7σ |
-| β/ν | ⟨\|m\|⟩ at β_c | 0.12480(24) | 0.125 | -0.9σ |
-| U* | largest crossing pair | 0.61139(51) | 0.61069 | +1.4σ |
-| A (c ~ A ln L) | specific-heat maxima, + D/L | 0.4980(47) | 0.494539 | +0.7σ |
+| quantity | estimator | Monte Carlo | exact | deviation | fit χ²/dof | error × √(χ²/dof) | deviation (scaled) |
+|---|---|---|---|---|---|---|---|
+| β_c | Binder crossings, drift ∝ L⁻³ | 0.440716(13) | 0.440687 | +2.4σ | — |  |  |
+| β_c | χ′ peak shift | 0.440865(33) | 0.440687 | +5.4σ | — |  |  |
+| β_c | Binder collapse | 0.4407149(68) | 0.440687 | +4.1σ | — |  |  |
+| 1/ν | dU/dβ at β_c | 0.9991(18) | 1 | -0.5σ | 10.6/3 | 0.9991(34) | -0.2σ |
+| 1/ν | d ln⟨m²⟩/dβ at β_c | 1.0356(11) | 1 | +32.1σ | 55.5/3 | 1.0356(48) | +7.5σ |
+| 1/ν | d ln⟨m²⟩/dβ, with background | 1.0018(20) | 1 | +0.9σ | 10.4/3 | 1.0018(37) | +0.5σ |
+| 1/ν | χ′ peak shift | 0.9545(48) | 1 | -9.4σ | — |  |  |
+| 1/ν | Binder collapse | 0.9981(18) | 1 | -1.1σ | — |  |  |
+| γ/ν | χ at β_c | 1.75047(39) | 1.75 | +1.2σ | 24.0/3 | 1.7505(11) | +0.4σ |
+| γ/ν | χ at β_c, with background | 1.74933(52) | 1.75 | -1.3σ | 14.5/3 | 1.7493(11) | -0.6σ |
+| γ/ν | χ′ peak height | 1.7590(10) | 1.75 | +8.9σ | — |  |  |
+| γ/ν | χ collapse | 1.75064(37) | 1.75 | +1.7σ | — |  |  |
+| β/ν | ⟨\|m\|⟩ at β_c | 0.12480(24) | 0.125 | -0.9σ | 21.6/3 | 0.12480(64) | -0.3σ |
+| U* | largest crossing pair | 0.61139(51) | 0.61069 | +1.4σ | — |  |  |
+| A (c ~ A ln L) | specific-heat maxima, + D/L | 0.4980(47) | 0.494539 | +0.7σ | — |  |  |
+
+For the power-law fits at β_c the last two columns inflate the error by the scale factor √(χ²/dof) (when > 1), since χ²/dof well above 1 means the fitted form does not describe the data to their statistical precision.
 
 **Observables at the exact β_c** (c compared with Kaufman's exact finite-L value)
 
