@@ -18,7 +18,7 @@ use it:
 | validation, 2D Ising 16×16 | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
 | exact g(E), Fisher zeros | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
 | 2D Ising FSS, L ≤ 256 | 1/ν = 0.9991(18), γ/ν = 1.75047(39), β/ν = 0.12480(24), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
-| dynamics | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW, z_Wolff ≈ 0.2–0.3 | 2.1667(5), ≈ 0.25 |
+| dynamics | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW = 0.22(1), z_Wolff = 0.16(1) (all from m²) | 2.1667(5), ≈ 0.25 |
 | Wang–Landau | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
 | q = 10 Potts | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
 | XY model | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
@@ -476,8 +476,11 @@ decay time itself gives agrees with the one from $m^2$.
 
 Heat bath is about three times slower
 than sequential Metropolis at equal sweep count. Both cluster algorithms
-remove critical slowing down almost completely, with $z\approx0.2$–$0.3$ in
-sweep units. At $L = 128$ one Wolff sweep equivalent decorrelates the
+remove critical slowing down almost completely: in sweep units $z$ lies
+between 0.16 and 0.29, depending on the algorithm and the observable. The
+Wolff value from $m^2$, 0.16(1), is well below the ≈ 0.25 of the literature.
+Its $\tau_\text{int}$ grows by only a factor 1.6 between $L = 16$ and 256,
+so a power-law fit over this range is sensitive to corrections to scaling. At $L = 128$ one Wolff sweep equivalent decorrelates the
 magnetisation about 375 times faster than a Metropolis sweep, and the ratio
 grows as $L^{1.96}$. This is why all finite-size-scaling studies in this report
 use cluster updates.
