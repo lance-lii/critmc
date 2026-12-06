@@ -542,7 +542,10 @@ whole analysis per block.
 | 2σ_od | valley depth, + b/L | 0.092(9) | 0.0947 ᵃ | −0.3σ |
 
 ᵃ $2\sigma_{od}$ equals the inverse disordered-phase correlation length at the
-transition, which is known exactly (Borgs & Janke 1992).
+transition, which is known exactly (Buffenoir & Wallon 1993; Borgs & Janke
+1992); `critmc.exact.potts.interface_tension` evaluates it. Strictly, the
+formula is an upper bound that becomes exact when the disordered phase wets
+the order–order interface completely.
 
 ![q = 10 Potts model](figures/e06_potts_first_order_overview.png)
 
@@ -820,6 +823,7 @@ campaign resumes where it stopped.
 * B. A. Berg, T. Neuhaus, *Phys. Rev. Lett.* **68**, 9 (1992).
 * H. G. Ballesteros *et al.*, *Phys. Rev. B* **62**, 14237 (2000).
 * C. Borgs, W. Janke, *J. Phys. I France* **2**, 2011 (1992).
+* E. Buffenoir, S. Wallon, *J. Phys. A* **26**, 3045 (1993).
 * M. S. S. Challa, D. P. Landau, K. Binder, *Phys. Rev. B* **34**, 1841 (1986).
 * P. D. Coddington, C. F. Baillie, *Phys. Rev. Lett.* **68**, 962 (1992).
 * A. E. Ferdinand, M. E. Fisher, *Phys. Rev.* **185**, 832 (1969).
