@@ -58,3 +58,13 @@ def test_results_come_back_in_task_order(tmp_path):
     runs = run_tasks(tasks, workers=2, out_dir=tmp_path, progress=False)
     assert [r.beta for r in runs] == [0.2, 0.4, 0.6]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["r0.npz", "r1.npz", "r2.npz"]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_tasks_that_share_a_result_file_are_refused(tmp_path, workers):
+    tasks = [Task(MODEL, 0.3, "metropolis", n_therm=20, n_meas=50, seed=s) for s in (1, 2)]
+    with pytest.raises(ValueError, match="share a result file: ising_L8_b0.30000000_run.npz"):
+        run_tasks(tasks, workers=workers, out_dir=tmp_path, progress=False)
+    assert not list(tmp_path.iterdir())  # refused before anything was run
+    runs = run_tasks(tasks, workers=workers, progress=False)  # no files, nothing to share
+    assert [r.meta["task"]["seed"] for r in runs] == [1, 2]
