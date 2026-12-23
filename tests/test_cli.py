@@ -169,6 +169,29 @@ def test_the_reported_output_file_exists(capsys, tmp_path, name):
     assert "<e>" in run(capsys, "analyze", str(saved))
 
 
+def test_a_run_whose_order_parameter_stays_zero_is_saved(capsys, tmp_path):
+    saved = tmp_path / "uniform.npz"
+    argv = ["--model", "j1j2", "--updates", "heatbath", "--beta", "5", "--start", "ordered"]
+    out = run(capsys, "simulate", *FAST, *argv, "--out", str(saved))
+    for text in (out, run(capsys, "analyze", str(saved))):
+        rows = {line.split()[0]: line.split()[1:] for line in text.splitlines()}
+        assert float(rows["<m2>"][0]) == 0
+        assert rows["U4"] == ["undefined", "-"]
+
+
+def test_the_run_is_saved_before_it_is_summarised(tmp_path, monkeypatch):
+    from critmc import cli
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("no summary")
+
+    monkeypatch.setattr(cli, "_summary", broken)
+    saved = tmp_path / "run.npz"
+    with pytest.raises(RuntimeError, match="no summary"):
+        main(["simulate", *FAST, "--out", str(saved)])
+    assert len(cli.TimeSeries.load(saved)) == 400
+
+
 def test_analyze_refuses_files_it_cannot_read(capsys, tmp_path):
     assert "No such file" in failed(capsys, "analyze", str(tmp_path / "missing.npz"))
     text = tmp_path / "text.npz"

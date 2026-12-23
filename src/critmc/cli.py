@@ -125,8 +125,11 @@ def _summary(ts: TimeSeries, out=None) -> None:
     c = gamma_method(stacked, lambda a: beta**2 * (a[1] - a[0] ** 2) / n)
     rows.append(("c", format_value(c.value, c.error), f"{c.tau_int:.2f}"))
     m = np.column_stack([ts["m2"], ts["m4"]])
-    u = gamma_method(m, lambda a: 1.0 - a[1] / (3.0 * a[0] ** 2))
-    rows.append(("U4", format_value(u.value, u.error), f"{u.tau_int:.2f}"))
+    if m[:, 0].any():
+        u = gamma_method(m, lambda a: 1.0 - a[1] / (3.0 * a[0] ** 2))
+        rows.append(("U4", format_value(u.value, u.error), f"{u.tau_int:.2f}"))
+    else:  # no stripe order at all, e.g. a cold J1-J2 chain that stays uniform
+        rows.append(("U4", "undefined", "-"))
     chi = gamma_method(m[:, :1], lambda a: beta * n * a[0])
     rows.append(("chi0", format_value(chi.value, chi.error), f"{chi.tau_int:.2f}"))
     if "stiff_c" in ts.raw:
@@ -185,9 +188,9 @@ def cmd_simulate(args) -> int:
         _check_writable(npz_path(args.out))
     sim.thermalize(args.therm)
     ts = sim.run(args.meas)
-    _summary(ts)
-    if args.out:
+    if args.out:  # before the summary, so that nothing can lose the finished run
         print(f"saved to {ts.save(args.out)}")
+    _summary(ts)
     return 0
 
 
