@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
+from .io import npz_path
 from .lattice import make_lattice
 from .models import J1J2, ON, Ising, Potts
 from .sim import Simulation, TimeSeries
@@ -138,9 +139,7 @@ def _summary(ts: TimeSeries, out=None) -> None:
         "on": f"O({meta.get('n')})",
         "potts": f"Potts(q={meta.get('q')})",
         "j1j2": f"J1-J2(g={meta.get('g')})",
-    }.get(
-        meta["model"], meta["model"].capitalize()
-    )
+    }.get(meta["model"], meta["model"].capitalize())
     print(
         f"{name} on {meta['lattice']} L={meta['L']}  beta={beta:.6f}  "
         f"updates={meta['updates']}  n={len(ts)}",
@@ -182,7 +181,8 @@ def cmd_simulate(args) -> int:
     except ValueError as err:
         args.parser.error(str(err))
     if args.out:
-        _check_writable(args.out)
+        _check_writable(args.out)  # refuses the name of a folder
+        _check_writable(npz_path(args.out))
     sim.thermalize(args.therm)
     ts = sim.run(args.meas)
     _summary(ts)
@@ -280,7 +280,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--meas", type=_integer(2), default=20000, help="measurements to keep")
     s.add_argument("--seed", type=_integer(0), default=1)
     s.add_argument("--start", default="random", choices=["random", "ordered"])
-    s.add_argument("--out", type=Path)
+    s.add_argument("--out", type=Path, help="time series file; .npz is added if missing")
     s.set_defaults(func=cmd_simulate, parser=s)
 
     a = sub.add_parser("analyze", help="analyse saved time series")
