@@ -165,12 +165,15 @@ def run_tasks(
     With ``out_dir`` results are cached on disk and existing files are reused.
     A file is reused only if it was produced by the same task; otherwise
     :class:`StaleCacheError` is raised before anything is run.  Tasks that share
-    a file name would overwrite each other and raise :class:`ValueError`.
+    a file name, ignoring case, would overwrite each other and raise
+    :class:`ValueError`.
     """
     workers = default_workers() if workers is None else max(1, int(workers))
     out = str(out_dir) if out_dir is not None else None
     if out is not None:
-        shared = [name for name, n in Counter(t.filename for t in tasks).items() if n > 1]
+        # macOS and Windows ignore case in file names, so "A" and "a" are one file there
+        count = Counter(t.filename.casefold() for t in tasks)
+        shared = dict.fromkeys(t.filename for t in tasks if count[t.filename.casefold()] > 1)
         if shared:
             raise ValueError(
                 f"tasks share a result file: {', '.join(shared)}. "

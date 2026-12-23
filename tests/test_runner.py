@@ -68,3 +68,14 @@ def test_tasks_that_share_a_result_file_are_refused(tmp_path, workers):
     assert not list(tmp_path.iterdir())  # refused before anything was run
     runs = run_tasks(tasks, workers=workers, progress=False)  # no files, nothing to share
     assert [r.meta["task"]["seed"] for r in runs] == [1, 2]
+
+
+def test_file_names_that_differ_only_in_case_are_refused(tmp_path):
+    # they are one file where the file system ignores case, as on macOS and Windows
+    tasks = [
+        Task(MODEL, 0.3, "metropolis", n_therm=20, n_meas=50, seed=s, name=name)
+        for s, name in enumerate(("A", "b", "a"))
+    ]
+    with pytest.raises(ValueError, match=r"share a result file: A\.npz, a\.npz\."):
+        run_tasks(tasks, workers=1, out_dir=tmp_path, progress=False)
+    assert not list(tmp_path.iterdir())
