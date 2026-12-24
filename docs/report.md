@@ -25,7 +25,7 @@ gives the headline result of each study that has one (E10 measures throughput,
 | Wang–Landau (E05) | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
 | q = 10 Potts (E06) | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
 | XY model (E07) | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
-| 3D Ising (E08) | β_c = 0.2216505(39), 1/ν = 1.591(13), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
+| 3D Ising (E08) | β_c = 0.2216505(40), 1/ν = 1.591(12), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
 | 3D EA spin glass (E09) | T_c = 0.938(54), ν = 2.19(20) | 0.951(9), 2.44(9) |
 
 A twelfth study, E13 (first-order diagnostics of the frustrated J1–J2 Ising
@@ -644,6 +644,12 @@ coupling is determined from the data. The exponents are then evaluated at
 *our* β_c, so no literature value enters the analysis except the
 correction-to-scaling exponent $\omega = 0.83$ used in the corrected fits.
 
+β_c is estimated from the same runs as the observables. The errors of β_c,
+$U^*$ and the exponents therefore come from one jackknife over the whole
+analysis: a block of one size is left out, the crossings, the extrapolation,
+the observables at the new β_c and the fits are redone, and the variances of
+the independent sizes are added.
+
 **Critical point.** Binder crossings $(L, 2L)$ converge monotonically:
 
 | pair | (8, 16) | (12, 24) | (16, 32) | (24, 48) |
@@ -651,27 +657,28 @@ correction-to-scaling exponent $\omega = 0.83$ used in the corrected fits.
 | β* | 0.221868(14) | 0.2217288(85) | 0.2216802(63) | 0.2216685(38) |
 
 Extrapolating with $\beta^* = \beta_c + aL^{-1/\nu-\omega}$ gives
-**β_c = 0.2216505(39)**, 1.1σ from the reference 0.221654626(5)
+**β_c = 0.2216505(40)**, 1.0σ from the reference 0.221654626(5)
 (Ferrenberg, Xu & Landau 2018), a relative precision of $2\times10^{-5}$.
 The crossing values of the cumulant extrapolate to $U^* = 0.4630(11)$ against
-0.4655 (−2.2σ).
+0.4655 (−2.1σ).
 
 **Exponents at the estimated β_c.**
 
 | quantity | observable | plain fit, L ≥ 12 | with $L^{-\omega}$, all L | literature |
 |---|---|---|---|---|
-| 1/ν | dU/dβ | 1.6038(40) | 1.591(13) | 1.58737 |
-| 1/ν | d ln⟨m²⟩/dβ | 1.6164(18) | 1.5740(54) | 1.58737 |
-| γ/ν | χ | 1.9784(17) | 1.9569(53) | 1.96370 |
-| β/ν | ⟨\|m\|⟩ | 0.5135(10) | 0.5222(34) | 0.51815 |
+| 1/ν | dU/dβ | 1.6038(39) | 1.591(12) | 1.58737 |
+| 1/ν | d ln⟨m²⟩/dβ | 1.6164(18) | 1.5740(52) | 1.58737 |
+| γ/ν | χ | 1.9784(29) | 1.9569(46) | 1.96370 |
+| β/ν | ⟨\|m\|⟩ | 0.5135(17) | 0.5222(25) | 0.51815 |
 
 ![3D Ising model](figures/e08_ising3d_fss_overview.png)
 
-The plain power-law fits are biased by 4–16σ. Unlike in 2D, the leading
+The plain power-law fits are off by 2.8σ (β/ν) to 16σ (1/ν from
+d ln⟨m²⟩/dβ). Unlike in 2D, the leading
 correction in 3D decays only as $L^{-0.83}$, and at $L\le48$ it is far from
 negligible. With the correction term the four estimates move to within
-0.3σ, 2.5σ, 1.3σ and 1.2σ of the conformal-bootstrap values, with χ²/dof
-between 0.4 and 0.9. The residual 2.5σ in the logarithmic-derivative
+0.3σ, 2.6σ, 1.5σ and 1.6σ of the conformal-bootstrap values, with χ²/dof
+between 0.4 and 0.9. The residual 2.6σ in the logarithmic-derivative
 estimate and the slightly low $U^*$ are consistent with higher-order
 corrections that a single $L^{-\omega}$ term cannot absorb at these sizes.
 
