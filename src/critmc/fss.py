@@ -87,6 +87,27 @@ def _jackknife(full, reps) -> tuple[np.ndarray, np.ndarray]:
     return value, err
 
 
+def _block_masks(series: Sequence[np.ndarray], n_blocks: int, b: int) -> list[np.ndarray]:
+    """Masks that leave block ``b`` out of every series.
+
+    Every sample is in exactly one block; when the length is not a multiple of
+    ``n_blocks`` the first blocks are one sample longer.  Leaving the remainder out
+    of the replicates but not out of the full ensemble would not do: the bias
+    correction ``n full - (n - 1) mean`` multiplies that difference by ``n - 1``.
+    """
+    keep = []
+    for x in series:
+        n = len(x)
+        if n < n_blocks:
+            raise ValueError(f"n_blocks={n_blocks} exceeds the number of samples ({n})")
+        size, longer = divmod(n, n_blocks)
+        start = b * size + min(b, longer)
+        mask = np.ones(n, dtype=bool)
+        mask[start : start + size + (b < longer)] = False
+        keep.append(mask)
+    return keep
+
+
 @dataclass
 class SizeData:
     """Canonical runs of a single lattice size, ready for reweighting."""
@@ -147,19 +168,10 @@ class SizeData:
     @property
     def replicates(self) -> list[MultiHistogram]:
         if self._reps is None:
-            reps = []
-            for b in range(self.n_blocks):
-                keep = []
-                for e in self.energy:
-                    n = len(e)
-                    size = n // self.n_blocks
-                    start = n - size * self.n_blocks  # drop the oldest remainder
-                    mask = np.zeros(n, dtype=bool)
-                    mask[start:] = True
-                    mask[start + b * size : start + (b + 1) * size] = False
-                    keep.append(mask)
-                reps.append(self._build(keep))
-            self._reps = reps
+            self._reps = [
+                self._build(_block_masks(self.energy, self.n_blocks, b))
+                for b in range(self.n_blocks)
+            ]
         return self._reps
 
     def reliable_window(self, min_fraction: float = 0.05, n_grid: int = 241) -> tuple[float, float]:

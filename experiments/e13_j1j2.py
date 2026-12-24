@@ -109,7 +109,14 @@ from scipy.optimize import brentq
 
 import critmc
 from critmc import J1J2, Simulation
-from critmc.fss import SizeData, _jackknife, binder_crossing, format_value, peak
+from critmc.fss import (
+    SizeData,
+    _block_masks,
+    _jackknife,
+    binder_crossing,
+    format_value,
+    peak,
+)
 from critmc.io import load_npz, save_npz, to_jsonable
 from critmc.reweight import MultiHistogram, binder_ratio, energy_cumulant, observables_from_weights
 from critmc.rng import make_rng
@@ -947,20 +954,6 @@ def cmd_run(args) -> int:
 # ---------------------------------------------------------------------------
 # analysis: reweighting ensembles
 # ---------------------------------------------------------------------------
-def _block_masks(energies, n_blocks: int, b: int) -> list[np.ndarray]:
-    """The masks of SizeData.replicates: block ``b`` of every run left out."""
-    keep = []
-    for e in energies:
-        n = len(e)
-        size = n // n_blocks
-        start = n - size * n_blocks  # drop the oldest remainder
-        mask = np.zeros(n, dtype=bool)
-        mask[start:] = True
-        mask[start + b * size : start + (b + 1) * size] = False
-        keep.append(mask)
-    return keep
-
-
 class _LazyReplicates:
     """Jackknife ensembles rebuilt on every pass, so only one is in memory at a time."""
 

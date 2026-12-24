@@ -20,7 +20,7 @@ gives the headline result of each study that has one (E10 measures throughput,
 | validation, 2D Ising 16×16 (E01) | 160 pulls against Kaufman's exact solution: mean +0.12, sd 0.93 | 𝒩(0, 1) |
 | calibration, 200 seeds (E12) | no bias in the mean at any of 20 temperatures; Γ-method errors right to within 2 %, except 3.4 % too small for the heat-bath specific heat | 0, 1 |
 | exact g(E), Fisher zeros (E02) | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
-| 2D Ising FSS, L ≤ 256 (E03) | 1/ν = 0.9991(34), γ/ν = 1.7505(11), β/ν = 0.1248(6) (errors × √(χ²/dof)), β_c = 0.440714(16) | 1, 7/4, 1/8, 0.4406868 |
+| 2D Ising FSS, L ≤ 256 (E03) | 1/ν = 0.9995(35), γ/ν = 1.7504(11), β/ν = 0.1248(7) (errors × √(χ²/dof)), β_c = 0.440717(16) | 1, 7/4, 1/8, 0.4406868 |
 | dynamics (E04) | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW = 0.22(1), z_Wolff = 0.16(1) (all from m²) | 2.1667(5), ≈ 0.25 |
 | Wang–Landau (E05) | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
 | q = 10 Potts (E06) | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
@@ -332,15 +332,15 @@ specific-heat maximum from the same runs is only 1.2σ low.
 | 16 | 0.611320(98) | 2.8016(63) | 61.508(33) | 0.71324(23) | 1.5010(17) | 1.49870 | +1.3σ |
 | 32 | 0.61131(13) | 5.542(15) | 207.50(14) | 0.65515(26) | 1.8407(22) | 1.84677 | −2.8σ |
 | 64 | 0.61111(13) | 11.152(35) | 698.11(41) | 0.60078(22) | 2.1937(30) | 2.19221 | +0.5σ |
-| 128 | 0.61079(21) | 22.36(12) | 2343.5(24) | 0.55027(35) | 2.5353(78) | 2.53633 | −0.1σ |
-| 256 | 0.61018(29) | 44.89(29) | 7861(11) | 0.50376(44) | 2.889(10) | 2.87979 | +0.8σ |
+| 128 | 0.61079(21) | 22.37(12) | 2343.7(24) | 0.55030(35) | 2.5372(78) | 2.53633 | +0.1σ |
+| 256 | 0.61012(29) | 44.97(29) | 7859(11) | 0.50364(44) | 2.888(10) | 2.87979 | +0.8σ |
 
 **Critical point.** The Binder cumulants of successive sizes cross at
 $\beta^*(L, 2L)$, which drifts towards $\beta_c$ as $L^{-1/\nu-\omega}$
 ($\omega = 2$ for the 2D Ising model). The crossings for $L\ge16$ are already
 within $4\times10^{-5}$ of the exact value, and the largest pair gives
-$\beta^*(128, 256) = 0.440714(16)$, 1.7σ from the exact 0.4406868. A fit with
-the expected $L^{-3}$ drift gives 0.440716(13), 2.4σ above: the three
+$\beta^*(128, 256) = 0.440717(16)$, 1.9σ from the exact 0.4406868. A fit with
+the expected $L^{-3}$ drift gives 0.440718(13), 2.5σ above: the three
 largest pairs all lie about $3\times10^{-5}$ high, and at these sizes the
 drift is too small for the fit to separate that common offset from the
 limit. With the exact answer known, this is a mild tension, not a
@@ -353,35 +353,35 @@ titles give the exact values):
 
 | quantity | estimator | Monte Carlo | χ²/dof | error × √(χ²/dof) | exact | deviation |
 |---|---|---|---|---|---|---|
-| 1/ν | dU/dβ | 0.9991(18) | 10.6/3 | 0.9991(34) | 1 | −0.2σ |
-| 1/ν | d ln⟨m²⟩/dβ, with background | 1.0018(20) | 10.4/3 | 1.0018(37) | 1 | +0.5σ |
-| γ/ν | χ = βN⟨m²⟩ | 1.75047(39) | 24.0/3 | 1.7505(11) | 1.75 | +0.4σ |
-| γ/ν | χ, with background | 1.74933(52) | 14.5/3 | 1.7493(11) | 1.75 | −0.6σ |
-| β/ν | ⟨\|m\|⟩ | 0.12480(24) | 21.6/3 | 0.12480(64) | 0.125 | −0.3σ |
-| A | c_max = A ln L + B + D/L | 0.4980(47) | — | — | 0.49454 | +0.7σ |
+| 1/ν | dU/dβ | 0.9995(18) | 11.4/3 | 0.9995(35) | 1 | −0.1σ |
+| 1/ν | d ln⟨m²⟩/dβ, with background | 1.0020(20) | 10.8/3 | 1.0020(38) | 1 | +0.5σ |
+| γ/ν | χ = βN⟨m²⟩ | 1.75044(39) | 25.3/3 | 1.7504(11) | 1.75 | +0.4σ |
+| γ/ν | χ, with background | 1.74928(52) | 15.5/3 | 1.7493(12) | 1.75 | −0.6σ |
+| β/ν | ⟨\|m\|⟩ | 0.12482(24) | 22.9/3 | 0.12482(65) | 0.125 | −0.3σ |
+| A | c_max = A ln L + B + D/L | 0.4988(47) | — | — | 0.49454 | +0.9σ |
 
 ![Scaling at the critical point](figures/e03_ising2d_fss_scaling.png)
 
-The fits have χ²/dof between 3.5 and 8: with errors of $4\times10^{-4}$ on
+The fits have χ²/dof between 3.6 and 8.4: with errors of $4\times10^{-4}$ on
 γ/ν, the data resolve sub-leading terms that a pure power law does not
 contain, so the fitted form is rejected and its statistical error alone
 understates the uncertainty of the exponent. Since every $L$ is an
 independent run, the standard remedy applies: the error is multiplied by the
-scale factor $\sqrt{\chi^2/\text{dof}}$ (1.9–2.8 here). With these errors all
+scale factor $\sqrt{\chi^2/\text{dof}}$ (1.9–2.9 here). With these errors all
 exponents agree with the exact values to within 0.6σ at a relative
 precision of $5\times10^{-4}$–$5\times10^{-3}$; with the unscaled errors
-the deviations would be up to 1.3σ. The plain
+the deviations would be up to 1.4σ. The plain
 $\partial_\beta\ln\langle m^2\rangle$ fit, for example, gives $1/\nu = 1.036$,
 and only the analytic background term brings it to 1.002. Two further
 estimators illustrate the same point:
 
 * the height and position of the connected-susceptibility peak give
-  γ/ν = 1.7590(10) and 1/ν = 0.955(5). The peak sits away from $\beta_c$,
+  γ/ν = 1.7591(10) and 1/ν = 0.954(5). The peak sits away from $\beta_c$,
   where corrections to scaling are larger, so these estimators are biased by
   much more than their statistical errors at the sizes used;
 * the specific-heat maxima reproduce the exact finite-size maxima at every
-  $L$ (pulls 0.4, 0.9, −1.2, 1.9, −0.2, 0.2). With the Ferdinand–Fisher
-  correction they give the log-amplitude $A = 0.4980(47)$; a plain $A\ln L+B$
+  $L$ (pulls 0.4, 0.9, −1.2, 1.9, 0.1, 0.3). With the Ferdinand–Fisher
+  correction they give the log-amplitude $A = 0.4988(47)$; a plain $A\ln L+B$
   fit would be biased, exactly as E02 showed with exact data.
 
 **Data collapse.** Collapsing $U_4(\beta, L)$ for $L = 32\ldots256$ against
@@ -390,14 +390,14 @@ $\chi L^{-\gamma/\nu}$ at that $\beta_c$:
 
 | collapse | β_c | 1/ν | γ/ν | quality S |
 |---|---|---|---|---|
-| U₄ (β_c, 1/ν free) | 0.4407149(68) | 0.9981(18) | — | 0.48 |
-| χ L^{−γ/ν} (at that β_c) | — | 0.9863(15) | 1.7506(4) | 1.09 |
+| U₄ (β_c, 1/ν free) | 0.4407164(69) | 0.9984(18) | — | 0.48 |
+| χ L^{−γ/ν} (at that β_c) | — | 0.9864(15) | 1.7507(4) | 0.98 |
 
-Both collapses are good by their own measure ($S = 0.48$ and 1.09; panel a).
-The Binder collapse gives 1/ν within 1.1σ of 1, and the χ collapse gives γ/ν
-within 1.7σ of 7/4. The χ collapse's own $1/\nu = 0.9863(15)$, however, is
+Both collapses are good by their own measure ($S = 0.48$ and 0.98; panel a).
+The Binder collapse gives 1/ν within 0.9σ of 1, and the χ collapse gives γ/ν
+within 1.8σ of 7/4. The χ collapse's own $1/\nu = 0.9864(15)$, however, is
 9σ low. It draws on χ away from $\beta_c$, where corrections to scaling are
-large, and is biased in the same direction as the χ′-peak shift (0.955).
+large, and is biased in the same direction as the χ′-peak shift (0.954).
 The collapse β_c also lies 4σ above the exact value. The Binder collapse
 assumes $U_4 = F(x)$ exactly, while the data still carry corrections to scaling ($U_4(\beta_c, 32)$ exceeds $U^*$ by
 $6\times10^{-4}$); the fit absorbs that drift as a shift of β_c. The

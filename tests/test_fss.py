@@ -6,6 +6,7 @@ from critmc.exact import onsager
 from critmc.fss import (
     Estimate,
     SizeData,
+    _block_masks,
     binder_crossing,
     collapse_quality,
     data_collapse,
@@ -110,3 +111,26 @@ def test_observables_and_peak(ising_sizes):
     assert p["c"].value > obs["c"].value - 3 * obs["c"].error
     vals, errs, reps = d.curve(np.array([0.43, 0.44]), "U")
     assert reps.shape == (20, 2) and np.all(errs > 0)
+
+
+@pytest.mark.parametrize("n", [32, 33, 63, 1000, 3231])
+def test_jackknife_blocks_hold_every_sample_once(n):
+    left_out = np.array([~_block_masks([np.zeros(n)], 32, b)[0] for b in range(32)])
+    assert (left_out.sum(axis=0) == 1).all()
+    assert set(left_out.sum(axis=1)) <= {n // 32, n // 32 + 1}
+
+
+def test_jackknife_blocks_need_a_sample_each():
+    with pytest.raises(ValueError, match="exceeds the number of samples"):
+        _block_masks([np.zeros(31)], 32, 0)
+
+
+def test_estimate_of_a_mean_does_not_depend_on_divisibility_by_the_block_count():
+    # 1000 = 31 * 32 + 8: the 8 samples over used to be in the full ensemble only, and
+    # moved the estimate of a plain mean by up to several of its errors
+    rng = np.random.default_rng(5)
+    for _ in range(20):
+        energy, m = -rng.integers(0, 9, 1000) * 4.0, rng.random(1000)
+        data = SizeData(4, 16, np.array([0.3]), [energy], [m], [m**2], [m**4])
+        est = data.at(0.3, ["absm"])["absm"]
+        assert abs(est.value - m.mean()) < 0.05 * est.error
