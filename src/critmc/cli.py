@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
+from .io import npz_path
 from .lattice import make_lattice
 from .models import J1J2, ON, Ising, Potts
 from .sim import Simulation, TimeSeries
@@ -124,8 +125,11 @@ def _summary(ts: TimeSeries, out=None) -> None:
     c = gamma_method(stacked, lambda a: beta**2 * (a[1] - a[0] ** 2) / n)
     rows.append(("c", format_value(c.value, c.error), f"{c.tau_int:.2f}"))
     m = np.column_stack([ts["m2"], ts["m4"]])
-    u = gamma_method(m, lambda a: 1.0 - a[1] / (3.0 * a[0] ** 2))
-    rows.append(("U4", format_value(u.value, u.error), f"{u.tau_int:.2f}"))
+    if m[:, 0].any():
+        u = gamma_method(m, lambda a: 1.0 - a[1] / (3.0 * a[0] ** 2))
+        rows.append(("U4", format_value(u.value, u.error), f"{u.tau_int:.2f}"))
+    else:  # no stripe order at all, e.g. a cold J1-J2 chain that stays uniform
+        rows.append(("U4", "undefined", "-"))
     chi = gamma_method(m[:, :1], lambda a: beta * n * a[0])
     rows.append(("chi0", format_value(chi.value, chi.error), f"{chi.tau_int:.2f}"))
     if "stiff_c" in ts.raw:
@@ -138,9 +142,7 @@ def _summary(ts: TimeSeries, out=None) -> None:
         "on": f"O({meta.get('n')})",
         "potts": f"Potts(q={meta.get('q')})",
         "j1j2": f"J1-J2(g={meta.get('g')})",
-    }.get(
-        meta["model"], meta["model"].capitalize()
-    )
+    }.get(meta["model"], meta["model"].capitalize())
     print(
         f"{name} on {meta['lattice']} L={meta['L']}  beta={beta:.6f}  "
         f"updates={meta['updates']}  n={len(ts)}",
@@ -182,12 +184,13 @@ def cmd_simulate(args) -> int:
     except ValueError as err:
         args.parser.error(str(err))
     if args.out:
-        _check_writable(args.out)
+        _check_writable(args.out)  # refuses the name of a folder
+        _check_writable(npz_path(args.out))
     sim.thermalize(args.therm)
     ts = sim.run(args.meas)
-    _summary(ts)
-    if args.out:
+    if args.out:  # before the summary, so that nothing can lose the finished run
         print(f"saved to {ts.save(args.out)}")
+    _summary(ts)
     return 0
 
 
@@ -280,7 +283,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--meas", type=_integer(2), default=20000, help="measurements to keep")
     s.add_argument("--seed", type=_integer(0), default=1)
     s.add_argument("--start", default="random", choices=["random", "ordered"])
-    s.add_argument("--out", type=Path)
+    s.add_argument("--out", type=Path, help="time series file; .npz is added if missing")
     s.set_defaults(func=cmd_simulate, parser=s)
 
     a = sub.add_parser("analyze", help="analyse saved time series")

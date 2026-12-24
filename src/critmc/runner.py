@@ -8,7 +8,8 @@ soon as it finishes, and tasks whose file already exists are skipped, which
 makes long campaigns restartable after interruption.  Every file records the
 task that produced it; a file left by a different task (another seed, coupling
 or run length under the same name) raises :class:`StaleCacheError` instead of
-being returned as the result.
+being returned as the result.  Tasks of one batch must have different file
+names: give them a ``name`` or ``keys`` if they share model, size and coupling.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -162,11 +164,21 @@ def run_tasks(
 
     With ``out_dir`` results are cached on disk and existing files are reused.
     A file is reused only if it was produced by the same task; otherwise
-    :class:`StaleCacheError` is raised before anything is run.
+    :class:`StaleCacheError` is raised before anything is run.  Tasks that share
+    a file name, ignoring case, would overwrite each other and raise
+    :class:`ValueError`.
     """
     workers = default_workers() if workers is None else max(1, int(workers))
     out = str(out_dir) if out_dir is not None else None
     if out is not None:
+        # macOS and Windows ignore case in file names, so "A" and "a" are one file there
+        count = Counter(t.filename.casefold() for t in tasks)
+        shared = dict.fromkeys(t.filename for t in tasks if count[t.filename.casefold()] > 1)
+        if shared:
+            raise ValueError(
+                f"tasks share a result file: {', '.join(shared)}. "
+                "Give each task its own name or keys."
+            )
         Path(out).mkdir(parents=True, exist_ok=True)
         for stale in Path(out).glob("*.part.npz"):  # left behind by an interrupted worker
             stale.unlink()

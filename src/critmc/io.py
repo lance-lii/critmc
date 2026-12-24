@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["to_jsonable", "save_npz", "load_npz", "save_json", "load_json"]
+__all__ = ["to_jsonable", "npz_path", "save_npz", "load_npz", "save_json", "load_json"]
 
 _META_KEY = "__meta__"
 
@@ -30,8 +30,15 @@ def to_jsonable(obj: Any) -> Any:
     return obj
 
 
-def save_npz(path: str | Path, arrays: dict[str, np.ndarray], meta: dict[str, Any]) -> Path:
+def npz_path(path: str | Path) -> Path:
+    """The file :func:`save_npz` writes for ``path``: ``.npz`` is appended if it is missing."""
     path = Path(path)
+    return path if path.name.endswith(".npz") else Path(f"{path}.npz")
+
+
+def save_npz(path: str | Path, arrays: dict[str, np.ndarray], meta: dict[str, Any]) -> Path:
+    """Write ``arrays`` and ``meta`` to :func:`npz_path` of ``path`` and return that path."""
+    path = npz_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if _META_KEY in arrays:
         raise ValueError(f"array name {_META_KEY!r} is reserved")
