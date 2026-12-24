@@ -641,8 +641,11 @@ large-scale Monte Carlo)?
 three Wolff runs around $\beta_0 = 0.2216546$ with $4\times10^5$ (L ≤ 16)
 down to $10^5$ (L = 48) measurements, combined by MBAR. The critical
 coupling is determined from the data. The exponents are then evaluated at
-*our* β_c, so no literature value enters the analysis except the
-correction-to-scaling exponent $\omega = 0.83$ used in the corrected fits.
+*our* β_c. Two literature values enter the analysis: the
+correction-to-scaling exponent $\omega = 0.83$, in the extrapolations of β_c
+and $U^*$ and in the corrected fits, and $1/\nu = 1.587$, only in the exponent
+of the β_c extrapolation. Changing this 1/ν by 0.05 moves β_c by
+$1\times10^{-6}$, a quarter of its error.
 
 β_c is estimated from the same runs as the observables. The errors of β_c,
 $U^*$ and the exponents therefore come from one jackknife over the whole
