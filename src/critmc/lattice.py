@@ -15,6 +15,7 @@ direction of each bond (needed e.g. for the helicity modulus).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import prod
 
@@ -87,7 +88,7 @@ class Lattice:
 
     @property
     def L(self) -> int:
-        """Linear size (first extent); all built-in lattices are isotropic."""
+        """Linear size (first extent); ``shape`` has the others, which may differ."""
         return int(self.shape[0])
 
     @property
@@ -242,17 +243,19 @@ def square_nnn(L: int) -> tuple[Lattice, np.ndarray, np.ndarray]:
     return lattice, nbr2, bonds2
 
 
-_BUILDERS = {
-    "chain": lambda L: chain(L),
-    "square": lambda L: square(L),
-    "cubic": lambda L: cubic(L),
-    "triangular": lambda L: triangular(L),
-}
+_DIMENSIONS = {"chain": 1, "square": 2, "cubic": 3, "triangular": 2}
 
 
-def make_lattice(name: str, L: int) -> Lattice:
-    """Build a lattice by name (``chain``, ``square``, ``cubic``, ``triangular``)."""
-    try:
-        return _BUILDERS[name](L)
-    except KeyError:
-        raise ValueError(f"unknown lattice {name!r}; choose from {sorted(_BUILDERS)}") from None
+def make_lattice(name: str, L: int, shape: Sequence[int] | None = None) -> Lattice:
+    """Build a lattice by name (``chain``, ``square``, ``cubic``, ``triangular``).
+
+    Every extent is ``L`` unless ``shape``, which starts with ``L``, gives them all.
+    """
+    if name not in _DIMENSIONS:
+        raise ValueError(f"unknown lattice {name!r}; choose from {sorted(_DIMENSIONS)}")
+    dim = _DIMENSIONS[name]
+    if shape is None:
+        shape = (L,) * dim
+    elif len(shape) != dim or shape[0] != L:
+        raise ValueError(f"shape {shape} does not describe a {name} lattice with L = {L}")
+    return triangular(*shape) if name == "triangular" else hypercubic(shape, name=name)

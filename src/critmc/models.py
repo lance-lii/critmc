@@ -91,7 +91,15 @@ class Model(ABC):
 
     # -- bookkeeping ----------------------------------------------------------
     def spec(self) -> dict[str, Any]:
-        return {"model": self.kind, "lattice": self.lattice.name, "L": self.lattice.L}
+        """Plain description of the model; :func:`build_model` turns it back into a model.
+
+        ``shape`` is present only when the extents differ.  It is a list so that a
+        spec read back from JSON compares equal.
+        """
+        spec = {"model": self.kind, "lattice": self.lattice.name, "L": self.lattice.L}
+        if len(set(self.lattice.shape)) > 1:
+            spec["shape"] = list(self.lattice.shape)
+        return spec
 
     def meta(self) -> dict[str, Any]:
         """Metadata needed to interpret raw measurements without the model object."""
@@ -478,8 +486,10 @@ def build_model(spec: dict[str, Any]) -> Model:
     if kind == "j1j2":  # builds its own square torus with diagonal neighbours
         if spec.get("lattice", "square") != "square":
             raise ValueError(f"the J1-J2 model needs the square lattice, not {spec['lattice']!r}")
+        if len(set(spec.get("shape", ()))) > 1:
+            raise ValueError(f"the J1-J2 model needs an L x L torus, not shape {spec['shape']}")
         return J1J2(int(spec["L"]), float(spec["g"]), J1=float(spec.get("J1", -1.0)))
-    lattice = make_lattice(spec["lattice"], int(spec["L"]))
+    lattice = make_lattice(spec["lattice"], int(spec["L"]), spec.get("shape"))
     if kind == "ising":
         return Ising(lattice, h=float(spec.get("h", 0.0)))
     if kind == "potts":

@@ -313,6 +313,11 @@ def test_spec_round_trip_and_runner(tmp_path):
     assert loaded.meta["g"] == 0.56 and loaded.meta["n_bonds2"] == 72
 
 
+def test_a_spec_with_a_rectangular_shape_is_refused():
+    with pytest.raises(ValueError, match="L x L"):
+        build_model({**J1J2(4, 0.56).spec(), "shape": [4, 8]})
+
+
 def test_chain_continues_from_a_saved_state():
     """Restarting from a saved state and random stream continues the very same chain."""
     model = J1J2(6, 0.7)
