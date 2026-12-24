@@ -102,6 +102,19 @@ def test_exact_dos_reproduces_kaufman(L):
     assert np.allclose(c["lnZ"], th["lnZ"], atol=1e-10)
 
 
+@pytest.mark.parametrize("L", [8, 32])
+@pytest.mark.parametrize("beta", [0.44, 1.0, 3.0, 5.0])
+def test_exact_dos_specific_heat_at_low_temperature(L, beta):
+    d = dos.ising_dos(L)
+    with mp.workdps(50):
+        w = [g * mp.exp(-4 * j * mp.mpf(beta)) for j, g in enumerate(d.g)]
+        z = mp.fsum(w)
+        mean = mp.fsum(4 * j * x for j, x in enumerate(w)) / z
+        var = mp.fsum((4 * j - mean) ** 2 * x for j, x in enumerate(w)) / z
+        ref = float(mp.mpf(beta) ** 2 * var / L**2)
+    assert d.canonical(beta)["c"][0] == pytest.approx(ref, rel=1e-6)
+
+
 def test_exact_dos_rectangular_and_cache(tmp_path):
     d = dos.ising_dos(4, 6, cache_dir=tmp_path)
     assert (tmp_path / "ising_dos_4x6.txt").exists()

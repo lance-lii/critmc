@@ -132,7 +132,6 @@ def observables_from_weights(
     e = energy
     # weighted averages, each evaluated on first use; the products cost a temporary array
     me = cache(lambda: w @ e)
-    me2 = cache(lambda: w @ (e * e))
     a = cache(lambda: w @ absm)
     b = cache(lambda: w @ m2)
     d = cache(lambda: w @ m4)
@@ -144,7 +143,7 @@ def observables_from_weights(
     n = float(n_sites)
     estimators = {
         "e": lambda: me() / n,
-        "c": lambda: beta * beta * (me2() - me() * me()) / n,
+        "c": lambda: beta * beta * (w @ (e - me()) ** 2) / n,
         "absm": a,
         "m2": b,
         "m4": d,
@@ -372,10 +371,9 @@ class MultiHistogram:
         c = np.empty_like(beta)
         for i, b in enumerate(beta):
             w = self.weights(b)
-            m1 = w @ self.energy
-            m2 = w @ (self.energy**2)
-            u[i] = m1 / n_sites
-            c[i] = b * b * (m2 - m1 * m1) / n_sites
+            mean = w @ self.energy
+            u[i] = mean / n_sites
+            c[i] = b * b * (w @ (self.energy - mean) ** 2) / n_sites
         return {"u": u, "c": c}
 
     def ess(self, beta: float) -> float:

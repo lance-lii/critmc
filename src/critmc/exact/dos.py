@@ -233,7 +233,7 @@ class DensityOfStates:
         lz = logsumexp(a, axis=1)
         p = np.exp(a - lz[:, None])
         mean = p @ e
-        var = p @ (e * e) - mean**2
+        var = np.sum(p * (e - mean[:, None]) ** 2, axis=1)
         n = self.n_sites
         return {"lnZ": lz, "u": mean / n, "c": beta**2 * var / n}
 
