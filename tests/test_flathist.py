@@ -79,6 +79,26 @@ def test_checkpoints_below_one_trial_are_rejected(checkpoints):
         WangLandau(Ising(square(4)), seed=1).run(1e-2, checkpoints=checkpoints)
 
 
+@pytest.mark.parametrize("model", [Ising(square(16)), Potts(square(16), 3)], ids=["ising", "potts"])
+def test_low_energy_window_is_reached_from_a_metastable_state(model):
+    # greedy descent from these seeds ends in stripes or domains above the window
+    for seed in (0, 1, 2):
+        wl = WangLandau(model, e_window=(None, -1.9), seed=seed)
+        lo, hi = wl.window
+        assert lo <= wl.idx <= hi
+        assert wl.idx == wl.levels.index(model.energy(wl.state))
+
+
+def test_narrow_window_is_reached_by_climbing_from_the_ordered_state():
+    # greedy descent from these seeds freezes in stripes at e = -1.5
+    model = Ising(square(8))
+    for seed in (6, 8, 9):
+        wl = WangLandau(model, e_window=(-1.82, -1.74), seed=seed)
+        assert wl.window == (3, 4)
+        assert 3 <= wl.idx <= 4
+        assert wl.idx == wl.levels.index(model.energy(wl.state))
+
+
 def test_wang_landau_potts_window():
     lat = square(4, 3)
     jd = enumeration.potts_joint_dos(lat, 3)

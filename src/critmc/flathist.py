@@ -104,15 +104,49 @@ def _walk_into_window(
     lo: int,
     hi: int,
     rng: np.random.Generator,
+) -> int:
+    """Greedy random walk until the configuration's level lies inside ``[lo, hi]``.
+
+    A walk down in energy can end in stripes or domains above the window.  It
+    then starts again from the ordered state and climbs into the window.
+    """
+    idx = _greedy_walk(model, state, levels, lo, hi, rng)
+    if idx > hi:
+        state[:] = model.initial_state("ordered", rng)
+        idx = _greedy_walk(model, state, levels, lo, hi, rng)
+    if not lo <= idx <= hi:
+        raise RuntimeError("could not reach the energy window")
+    return idx
+
+
+def _greedy_walk(
+    model: Model,
+    state: np.ndarray,
+    levels: EnergyLevels,
+    lo: int,
+    hi: int,
+    rng: np.random.Generator,
     max_steps: int = 10**7,
 ) -> int:
-    """Greedy random walk until the configuration's level lies inside ``[lo, hi]``."""
+    """Walk towards ``[lo, hi]`` and return the last level, inside the window or not.
+
+    The walk gives up after ``max_steps``, or when it has found no new lowest
+    level above the window for ``10 N`` sweeps.  Domains relax in about ``N``
+    sweeps, so a walk that is still on its way down is not cut short.
+    """
     nbr = model.lattice.nbr
     idx = _current_level(model, state, levels)
     n = model.n_sites
-    for _ in range(max_steps):
+    lowest, since = levels.size, 0
+    for step in range(max_steps):
         if lo <= idx <= hi:
-            return idx
+            break
+        if idx < lo:
+            lowest, since = levels.size, step
+        elif idx < lowest:
+            lowest, since = idx, step
+        elif step - since > 10 * n * n:
+            break
         i = int(rng.integers(n))
         if levels.kind == "ising":
             new = idx + int(state[i] * state[nbr[i]].sum()) // 2
@@ -126,7 +160,7 @@ def _walk_into_window(
         if (idx < lo and new >= idx) or (idx > hi and new <= idx):
             state[i] = new_val
             idx = new
-    raise RuntimeError("could not reach the energy window")
+    return idx
 
 
 @dataclass
