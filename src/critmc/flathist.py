@@ -166,7 +166,7 @@ class WLResult:
         lz = logsumexp(a, axis=1)
         p = np.exp(a - lz[:, None])
         mean = p @ e
-        var = p @ (e * e) - mean**2
+        var = np.sum(p * (e - mean[:, None]) ** 2, axis=1)
         n = self.levels.n_sites
         return {"lnZ": lz, "u": mean / n, "c": beta**2 * var / n}
 
@@ -362,7 +362,7 @@ class MucaResult:
             w /= w.sum()
             mean = w @ e
             out["u"][i] = mean / n
-            out["c"][i] = b * b * (w @ (e * e) - mean**2) / n
+            out["c"][i] = b * b * (w @ (e - mean) ** 2) / n
             out["m2"][i] = w @ m2
             out["m4"][i] = w @ (m2 * m2)
         return out

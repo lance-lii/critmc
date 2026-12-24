@@ -3,7 +3,7 @@ import pytest
 
 from critmc import Ising, Potts, square
 from critmc.exact import dos, enumeration, kaufman, potts
-from critmc.flathist import EnergyLevels, Multicanonical, WangLandau
+from critmc.flathist import EnergyLevels, Multicanonical, WangLandau, WLResult
 
 
 def test_energy_levels_mapping():
@@ -64,6 +64,25 @@ def test_multicanonical_reweighting_to_canonical():
     assert visited.sum() == np.isfinite(exact_lng).sum()
     for b in (0.3, 0.44, 0.55):
         assert out.canonical(b)["u"][0] == pytest.approx(kaufman.energy(b, L), abs=0.01)
+
+
+def test_specific_heat_at_low_temperature():
+    L, beta = 32, 4.0
+    exact = dos.ising_dos(L)
+    lng = exact.log_g
+    model = Ising(square(L))
+    lv = EnergyLevels.of(model)
+    res = WLResult(lv, lng, np.isfinite(lng), (0, lv.size - 1), 1, 1e-8, 0.0)
+    # single flips out of the ground state: 64 beta^2 exp(-8 beta) per site
+    ref = 64 * beta**2 * np.exp(-8 * beta)
+    assert res.canonical(beta)["c"][0] == pytest.approx(ref, rel=1e-4)
+    out = Multicanonical(model, lng, e_window=(-2.0, -1.98), seed=8).run(2000, n_therm=100)
+    w = np.exp(out.log_weights(beta) - out.log_weights(beta).max())
+    w /= w.sum()
+    mean = w @ (out.energy - out.energy.min())
+    ref = beta**2 * (w @ (out.energy - out.energy.min() - mean) ** 2) / L**2
+    assert ref > 0
+    assert out.canonical(beta)["c"][0] == pytest.approx(ref, rel=1e-4)
 
 
 def test_multicanonical_potts_double_peak():
