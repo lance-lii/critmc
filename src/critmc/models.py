@@ -47,6 +47,7 @@ class Model(ABC):
 
     kind: str = ""
     updates: tuple[str, ...] = ()
+    two_state: bool = False  # the only Metropolis proposal is a flip, s_i -> -s_i
 
     def __init__(self, lattice: Lattice):
         self.lattice = lattice
@@ -129,6 +130,7 @@ class Ising(Model):
     """Ising model with optional uniform field ``h``."""
 
     kind = "ising"
+    two_state = True
     updates = ("metropolis", "metropolis-random", "heatbath", "wolff", "sw", "swendsen-wang")
 
     def __init__(self, lattice: Lattice, h: float = 0.0):
@@ -208,10 +210,11 @@ class Potts(Model):
         if q < 2 or q > 127:
             raise ValueError(f"q must be in [2, 127], got {q}")
         self.q = int(q)
+        self.two_state = self.q == 2
 
     def check_updates(self, names: list[str]) -> None:
         super().check_updates(names)
-        if self.q == 2:  # the proposal is deterministic, as for the Ising model
+        if self.two_state:  # the proposal is deterministic, as for the Ising model
             _check_two_state_metropolis(self.lattice, names)
 
     def initial_state(self, start, rng):
@@ -365,6 +368,7 @@ class J1J2(Model):
     """
 
     kind = "j1j2"
+    two_state = True
     updates = ("metropolis", "metropolis-random", "heatbath")
 
     def __init__(self, L: int, g: float, J1: float = -1.0):

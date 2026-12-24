@@ -70,6 +70,18 @@ def test_ising_in_a_field(updates):
     assert_consistent(ts["m"], float(np.sum(w * m)) / lat.n_sites)
 
 
+@pytest.mark.parametrize("beta", [-0.3, float("nan"), float("inf")])
+@pytest.mark.parametrize("updates", ["metropolis", "heatbath", "wolff", "sw"])
+def test_beta_must_be_finite_and_not_negative(updates, beta):
+    """Regression: these ran without an error, most of them with wrong averages.
+
+    At beta = -0.3 the exact <E> of the 3 x 3 torus is +3.965; Swendsen-Wang gave
+    0.00 and sequential Metropolis never left the energy of its initial state.
+    """
+    with pytest.raises(ValueError, match="beta must be finite and non-negative"):
+        Simulation(Ising(square(3)), beta, updates, seed=1)
+
+
 def test_cluster_updates_reject_fields():
     with pytest.raises(ValueError):
         Simulation(Ising(square(4), h=0.1), 0.4, "wolff")
@@ -90,6 +102,28 @@ def test_potts_matches_enumeration(updates):
     assert_consistent(ts["m2"], m2_exact)
     assert sim.running["energy"] == k_potts.bond_energy(sim.state, lat.bonds)
     assert np.array_equal(sim.running["counts"], np.bincount(sim.state, minlength=q))
+
+
+@pytest.mark.parametrize("q, beta", [(3, 200.0), (3, 400.0), (5, 300.0)])
+def test_potts_heatbath_keeps_the_ground_state_at_very_low_temperature(q, beta):
+    """Regression: exp(beta n) overflowed for beta z > 709 and the ordered state melted."""
+    lat = square(8)
+    sim = Simulation(Potts(lat, q), beta, "heatbath", seed=1, start="ordered")
+    ts = sim.run(200)
+    assert np.all(ts["E"] == -lat.n_bonds)
+    assert np.all(ts["counts"][:, 0] == lat.n_sites)
+
+
+def test_potts_heatbath_between_two_domains_at_very_low_temperature():
+    """A spin between two domains joins one of them, never a third state.
+
+    Neighbours that all differ give small weights for every state: normalised by
+    the coordination number, exp(-beta (z - n)), they would all underflow to zero.
+    """
+    lat = chain(1000)
+    ts = Simulation(Potts(lat, 3), 800.0, "heatbath", seed=1).run(100)
+    assert ts["E"][-1] > -lat.n_bonds  # there are domain walls until the end
+    assert np.all(np.diff(ts["E"]) <= 0)
 
 
 @pytest.mark.parametrize("n_comp", [2, 3])

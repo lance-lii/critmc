@@ -139,11 +139,19 @@ $\Delta E = 2s_i(h_i + h)$ with local field $h_i = \sum_{j\sim i}s_j$; the
 kernel pre-tabulates the $2(2z+1)$ possible acceptance probabilities.
 Sequential (typewriter) sweeps violate detailed balance but satisfy global
 balance, being a product of single-site kernels that each satisfy (2.1).
+Balance does not make them irreducible: a two-state flip that is always
+accepted is forced in site order. The spin-glass kernel therefore accepts
+$\Delta E = 0$ with probability 1/2. If it always accepted, $\pm J$ couplings on
+rings and on tori of width 2 could split the states into separate classes.
+At $\beta = 0$ every flip is accepted and a sweep only maps $s$ to $-s$, so
+`Simulation` rejects sequential `metropolis` alone there for two-state spins, and
+`ParallelTempering` rejects $T = \infty$.
 
 Heat bath (Glauber): resample one variable from its conditional distribution.
 Ising: $P(s_i = +1) = [1 + e^{-2\beta(h_i+h)}]^{-1}$. Potts:
 $P(s_i = k)\propto e^{\beta n_k}$ with $n_k$ the number of neighbours in state
-$k$. Heisenberg: $u = \cos\vartheta$ relative to the local field has density
+$k$, evaluated as $e^{-\beta(n_\max - n_k)}$ so that it cannot overflow.
+Heisenberg: $u = \cos\vartheta$ relative to the local field has density
 $\propto e^{\kappa u}$ on $[-1,1]$ with $\kappa = \beta|\mathbf h_i|$, sampled by
 inversion as
 $$ u = 1 + \kappa^{-1}\ln\!\left(r + (1-r)e^{-2\kappa}\right),\quad r\sim U(0,1),$$
