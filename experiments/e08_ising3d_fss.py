@@ -17,12 +17,22 @@ from common import banner, figure_path, parse_args, run_dir, save_results
 
 from critmc import plotting as P
 from critmc.exact.constants import reference
-from critmc.fss import Estimate, SizeData, binder_crossing, fit, fit_power_law
+from critmc.fss import (
+    Estimate,
+    SizeData,
+    _jackknife,
+    _root,
+    binder_crossing,
+    fit,
+    fit_power_law,
+)
 from critmc.runner import Task, run_tasks
 
 NAME = "e08_ising3d_fss"
 B0 = 0.2216546  # simulation point near the literature critical coupling
 OMEGA = reference("ising3d", "omega").value
+INV_NU = 1.587  # literature 1/nu, used only in the exponent of the beta_c extrapolation
+EXPONENTS = {"dU": "1/nu", "dlogm2": "1/nu", "chi0": "gamma/nu", "absm": "beta/nu"}
 
 
 def plan(args):
@@ -49,44 +59,94 @@ def plan(args):
     return sizes, tasks, layout
 
 
-def main():
-    args = parse_args(__doc__)
-    started = time.time()
-    sizes, tasks, layout = plan(args)
-    banner(f"{NAME}: {len(tasks)} runs")
-    runs = run_tasks(tasks, workers=args.workers, out_dir=run_dir(NAME, args))
-    data = {L: SizeData.from_runs([runs[i] for i in layout[L]], n_blocks=32) for L in sizes}
+def critical_point(lc, b, db, u, du) -> tuple[Estimate, Estimate]:
+    """``beta_c`` and ``U*`` from the crossings ``b``, ``u`` of the pairs ``(lc, 2 lc)``."""
+    if len(lc) < 3:  # too few pairs for an extrapolation (quick mode): use the largest pair
+        return Estimate(float(b[-1]), float(db[-1])), Estimate(float(u[-1]), float(du[-1]))
+    f_bc = fit(
+        lambda x, bc, a: bc + a * x ** (-(INV_NU + OMEGA)), lc, b, db, [B0, 0.0], ("beta_c", "a")
+    )
+    f_u = fit(lambda x, us, a: us + a * x ** (-OMEGA), lc, u, du, [0.46, 0.0], ("U", "a"))
+    return f_bc["beta_c"], f_u["U"]
 
+
+def exponent_fits(sizes, y, dy) -> dict:
+    """Plain (without the smallest size) and corrected power-law fit of every estimator."""
+    Ls = np.array(sizes, dtype=float)
+    return {
+        key: (
+            fit_power_law(Ls[1:], y[key][1:], dy[key][1:]),
+            fit_power_law(Ls, y[key], dy[key], omega=OMEGA),
+        )
+        for key in EXPONENTS
+    }
+
+
+def chain_errors(data: dict[int, SizeData], brackets: dict, db, du, dy) -> np.ndarray:
+    """Jackknife errors of ``beta_c``, ``U*`` and the (plain, corrected) exponents, in that order.
+
+    ``beta_c`` comes from the same runs as the observables, and one run enters
+    several crossings, so no error of an intermediate step is propagated.  A block
+    of one size is deleted and everything is redone: crossings, extrapolation,
+    observables at the new ``beta_c``, fits.  The sizes are independent and their
+    variances add.  The crossing ``brackets`` and the fit weights ``db``, ``du``,
+    ``dy`` stay those of the full data.
+    """
+    sizes = list(data)
+    lc = np.array([L1 for L1, _ in brackets], dtype=float)
+
+    def crossing(pair, mh):
+        u1, u2 = (lambda x, L=L: data[L].observables(x, mh[L], ("U",))["U"] for L in pair)
+        b = _root(lambda x: u1(x) - u2(x), brackets[pair])
+        return b, u1(b)
+
+    full = {L: data[L].full for L in sizes}
+    full_crossings = {pair: crossing(pair, full) for pair in brackets}
+
+    def chain(changed, replicate):
+        mh = {**full, changed: replicate}
+        b, u = np.array(
+            [crossing(p, mh) if changed in p else full_crossings[p] for p in brackets]
+        ).T
+        bc_est, u_est = critical_point(lc, b, db, u, du)
+        at = {L: data[L].observables(bc_est.value, mh[L], list(EXPONENTS)) for L in sizes}
+        y = {key: np.abs([at[L][key] for L in sizes]) for key in EXPONENTS}
+        fits = exponent_fits(sizes, y, dy)
+        exponents = [f["exponent"].value for key in EXPONENTS for f in fits[key]]
+        return np.array([bc_est.value, u_est.value, *exponents])
+
+    var = 0.0
+    for L in sizes:
+        _, err = _jackknife(chain(L, full[L]), [chain(L, mh) for mh in data[L].replicates])
+        var = var + err**2
+    return np.sqrt(var)
+
+
+def analyse(data: dict[int, SizeData]) -> dict:
+    """Crossings, ``beta_c``, ``U*``, the observables at ``beta_c`` and the exponent fits.
+
+    The errors of ``beta_c``, ``U*`` and the exponents are those of :func:`chain_errors`.
+    """
+    sizes = list(data)
     banner("Binder crossings")
-    pairs = [(L, 2 * L) for L in sizes if 2 * L in sizes]
-    crossings = []
-    for L1, L2 in pairs:
+    crossings, brackets = [], {}
+    for L1, L2 in [(L, 2 * L) for L in sizes if 2 * L in sizes]:
         w1, w2 = data[L1].reliable_window(), data[L2].reliable_window()
         lo = max(w1[0], w2[0], B0 - 0.6 / L1**1.6)
         hi = min(w1[1], w2[1], B0 + 0.6 / L1**1.6)
+        brackets[L1, L2] = (lo, hi)
         cr = binder_crossing(data[L1], data[L2], (lo, hi))
         crossings.append({"L": L1, "L2": L2, "beta": list(cr["beta"]), "U": list(cr["U"])})
         print(f"  ({L1:2d},{L2:2d}): beta* = {cr['beta']}  U* = {cr['U']}")
     lc = np.array([c["L"] for c in crossings], dtype=float)
-    b = np.array([c["beta"] for c in crossings])
-    u = np.array([c["U"] for c in crossings])
-    if len(lc) >= 3:
-        f_bc = fit(
-            lambda x, bc, a: bc + a * x ** (-(1.587 + OMEGA)),
-            lc,
-            b[:, 0],
-            b[:, 1],
-            [B0, 0.0],
-            ("beta_c", "a"),
-        )
-        bc_est = f_bc["beta_c"]
-        f_u = fit(
-            lambda x, us, a: us + a * x ** (-OMEGA), lc, u[:, 0], u[:, 1], [0.46, 0.0], ("U", "a")
-        )
-        u_est = f_u["U"]
-    else:  # too few pairs for an extrapolation (quick mode): use the largest pair
-        bc_est = Estimate(float(b[-1, 0]), float(b[-1, 1]))
-        u_est = Estimate(float(u[-1, 0]), float(u[-1, 1]))
+    b, db = np.array([c["beta"] for c in crossings]).T
+    u, du = np.array([c["U"] for c in crossings]).T
+    bc_est, u_est = critical_point(lc, b, db, u, du)
+    at = {L: data[L].at(bc_est.value, [*EXPONENTS, "U"]) for L in sizes}
+    y = {key: np.abs([at[L][key].value for L in sizes]) for key in EXPONENTS}
+    dy = {key: np.array([at[L][key].error for L in sizes]) for key in EXPONENTS}
+    bc_err, u_err, *exponent_errs = chain_errors(data, brackets, db, du, dy)
+    bc_est, u_est = Estimate(bc_est.value, float(bc_err)), Estimate(u_est.value, float(u_err))
     print(
         f"  beta_c = {bc_est.value:.7f} +- {bc_est.error:.1e} (ref {reference('ising3d', 'beta_c').value})"
     )
@@ -95,40 +155,42 @@ def main():
     )
 
     banner("exponents at the estimated beta_c")
-    at = {L: data[L].at(bc_est.value, ["dU", "dlogm2", "chi0", "absm", "U"]) for L in sizes}
-    Ls = np.array(sizes, dtype=float)
     fits = {}
-    for key, name in (
-        ("dU", "1/nu"),
-        ("dlogm2", "1/nu"),
-        ("chi0", "gamma/nu"),
-        ("absm", "beta/nu"),
-    ):
-        y = np.abs([at[L][key].value for L in sizes])
-        dy = np.array([at[L][key].error for L in sizes])
-        plain = fit_power_law(Ls[1:], y[1:], dy[1:])
-        corr = fit_power_law(Ls, y, dy, omega=OMEGA)
+    for i, (key, (plain, corr)) in enumerate(exponent_fits(sizes, y, dy).items()):
+        plain_err, corr_err = exponent_errs[2 * i : 2 * i + 2]
+        name = EXPONENTS[key]
         fits[key] = {
             "quantity": name,
-            "plain": [plain["exponent"].value, plain["exponent"].error, plain.chi2, plain.dof],
-            "corrected": [corr["exponent"].value, corr["exponent"].error, corr.chi2, corr.dof],
+            "plain": [plain["exponent"].value, plain_err, plain.chi2, plain.dof],
+            "corrected": [corr["exponent"].value, corr_err, corr.chi2, corr.dof],
             "params_plain": plain.params,
             "params_corr": corr.params,
         }
         sign = -1 if key == "absm" else 1
         print(
-            f"  {key:>7}: {name} = {sign * plain['exponent'].value:.4f}({plain['exponent'].error:.4f}) plain, "
-            f"{sign * corr['exponent'].value:.4f}({corr['exponent'].error:.4f}) with L^-omega "
+            f"  {key:>7}: {name} = {sign * plain['exponent'].value:.4f}({plain_err:.4f}) plain, "
+            f"{sign * corr['exponent'].value:.4f}({corr_err:.4f}) with L^-omega "
             f"(chi2 {corr.chi2:.1f}/{corr.dof})"
         )
+    return {"crossings": crossings, "beta_c": bc_est, "U_star": u_est, "at": at, "fits": fits}
+
+
+def main():
+    args = parse_args(__doc__)
+    started = time.time()
+    sizes, tasks, layout = plan(args)
+    banner(f"{NAME}: {len(tasks)} runs")
+    runs = run_tasks(tasks, workers=args.workers, out_dir=run_dir(NAME, args))
+    data = {L: SizeData.from_runs([runs[i] for i in layout[L]], n_blocks=32) for L in sizes}
+    out = analyse(data)
     ref = {k: reference("ising3d", k).value for k in ("beta_c", "nu", "gamma/nu", "beta/nu")}
     res = {
         "sizes": sizes,
-        "crossings": crossings,
-        "beta_c": [bc_est.value, bc_est.error],
-        "U_star": [u_est.value, u_est.error],
-        "at_beta_c": {L: {k: list(v) for k, v in at[L].items()} for L in sizes},
-        "fits": fits,
+        "crossings": out["crossings"],
+        "beta_c": list(out["beta_c"]),
+        "U_star": list(out["U_star"]),
+        "at_beta_c": {L: {k: list(v) for k, v in out["at"][L].items()} for L in sizes},
+        "fits": out["fits"],
         "reference": {
             **ref,
             "1/nu": 1 / ref["nu"],
@@ -138,7 +200,7 @@ def main():
     path = save_results(NAME, res, args, started)
     print(f"  results -> {path}")
     if not args.no_plots:
-        plot(sizes, data, crossings, bc_est, at, fits)
+        plot(sizes, data, out["crossings"], out["beta_c"], out["at"], out["fits"])
 
 
 def plot(sizes, data, crossings, bc_est, at, fits):
