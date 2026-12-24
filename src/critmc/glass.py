@@ -138,6 +138,9 @@ class ParallelTempering:
         self, model: EdwardsAnderson, temperatures, *, seed=None, sweeps_per_step: int = 1
     ):
         temps = np.sort(np.asarray(temperatures, dtype=np.float64))[::-1]  # hot -> cold
+        if not np.all(np.isfinite(temps) & (temps > 0.0)):
+            # at T = inf the sweep accepts every flip and only maps s to -s
+            raise ValueError(f"temperatures must be finite and positive, got {temperatures}")
         self.model = model
         self.temperatures = temps
         self.betas = 1.0 / temps

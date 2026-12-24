@@ -64,7 +64,7 @@ def test_sequential_metropolis_is_rejected_at_infinite_temperature(model):
     (e = -0.125 without an error bar on Ising(square(16)); exact 0).
     """
     for updates in ("metropolis", "2*metropolis"):
-        with pytest.raises(ValueError, match="beta = 0"):
+        with pytest.raises(ValueError, match="beta = 0; use 'heatbath' instead"):
             Simulation(model, 0.0, updates, seed=1)
     Simulation(model, 1e-3, "metropolis", seed=1)
 

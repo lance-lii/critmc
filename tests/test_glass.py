@@ -76,6 +76,19 @@ def test_equal_couplings_are_sampled_ergodically(ea):
             assert e == pytest.approx(w @ energies / w.sum() / ea.n_sites, abs=0.02)
 
 
+@pytest.mark.parametrize("bad", [-1.0, 0.0, float("inf"), float("nan")])
+def test_temperatures_must_be_finite_and_positive(bad):
+    """Regression: these ran without an error.
+
+    At T = inf every flip is accepted, so a sweep only maps s to -s: on
+    cubic(4) three seeds gave e = -0.002, 0.039 and 0.336 (exact 0).
+    """
+    ea = EdwardsAnderson(cubic(4), seed=0)
+    for temperatures in ([bad], [2.0, bad, 1.0]):
+        with pytest.raises(ValueError, match="temperatures must be finite and positive"):
+            ParallelTempering(ea, temperatures, seed=1)
+
+
 def test_gaussian_identity_and_disorder_average():
     lat = cubic(4)
     temps = geometric_temperatures(0.8, 2.0, 8)

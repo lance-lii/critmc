@@ -144,7 +144,8 @@ accepted is forced in site order. The spin-glass kernel therefore accepts
 $\Delta E = 0$ with probability 1/2. If it always accepted, $\pm J$ couplings on
 rings and on tori of width 2 could split the states into separate classes.
 At $\beta = 0$ every flip is accepted and a sweep only maps $s$ to $-s$, so
-`Simulation` rejects sequential `metropolis` alone there for two-state spins.
+`Simulation` rejects sequential `metropolis` alone there for two-state spins, and
+`ParallelTempering` rejects $T = \infty$.
 
 Heat bath (Glauber): resample one variable from its conditional distribution.
 Ising: $P(s_i = +1) = [1 + e^{-2\beta(h_i+h)}]^{-1}$. Potts:

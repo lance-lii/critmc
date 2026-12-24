@@ -173,7 +173,7 @@ class Simulation:
             # every flip is accepted, so each sweep only maps s to -s
             raise ValueError(
                 "sequential 'metropolis' alone does not sample two-state spins at beta = 0; "
-                "use 'metropolis-random', 'heatbath' or a cluster update"
+                "use 'heatbath' instead"
             )
         self.updates = updates
         self.seed = seed if isinstance(seed, (int, np.integer)) else None
