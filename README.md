@@ -25,7 +25,7 @@ disorder-averaged 3D spin-glass campaign.
 | 2D Ising dynamics | z, Metropolis / Wolff | 2.12(3) / 0.16–0.28 | 2.1667(5) / ≈ 0.25 |
 | q = 10 Potts | latent heat (multicanonical) | 0.6937(51) | 0.696049 (Baxter) |
 | XY | T_BKT (Weber–Minnhagen) | 0.8917(5) | 0.89294(8) |
-| 3D Ising, L ≤ 48 | β_c · 1/ν · γ/ν | 0.2216505(39) · 1.591(13) · 1.957(5) | 0.221654626 · 1.5874 · 1.9637 |
+| 3D Ising, L ≤ 48 | β_c · 1/ν · γ/ν | 0.2216505(40) · 1.591(12) · 1.957(5) | 0.221654626 · 1.5874 · 1.9637 |
 | 3D EA spin glass | T_c · ν (joint scaling fit) | 0.938(54) · 2.19(20) | 0.951(9) · 2.44(9) |
 
 Every number comes from `results/*.json` and is reproduced by
