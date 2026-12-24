@@ -104,6 +104,28 @@ def test_potts_matches_enumeration(updates):
     assert np.array_equal(sim.running["counts"], np.bincount(sim.state, minlength=q))
 
 
+@pytest.mark.parametrize("q, beta", [(3, 200.0), (3, 400.0), (5, 300.0)])
+def test_potts_heatbath_keeps_the_ground_state_at_very_low_temperature(q, beta):
+    """Regression: exp(beta n) overflowed for beta z > 709 and the ordered state melted."""
+    lat = square(8)
+    sim = Simulation(Potts(lat, q), beta, "heatbath", seed=1, start="ordered")
+    ts = sim.run(200)
+    assert np.all(ts["E"] == -lat.n_bonds)
+    assert np.all(ts["counts"][:, 0] == lat.n_sites)
+
+
+def test_potts_heatbath_between_two_domains_at_very_low_temperature():
+    """A spin between two domains joins one of them, never a third state.
+
+    Neighbours that all differ give small weights for every state: normalised by
+    the coordination number, exp(-beta (z - n)), they would all underflow to zero.
+    """
+    lat = chain(1000)
+    ts = Simulation(Potts(lat, 3), 800.0, "heatbath", seed=1).run(100)
+    assert ts["E"][-1] > -lat.n_bonds  # there are domain walls until the end
+    assert np.all(np.diff(ts["E"]) <= 0)
+
+
 @pytest.mark.parametrize("n_comp", [2, 3])
 @pytest.mark.parametrize(
     "updates", ["metropolis", "heatbath", "wolff", "sw", "metropolis+3*overrelax"]

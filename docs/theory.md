@@ -147,7 +147,8 @@ rings and on tori of width 2 could split the states into separate classes.
 Heat bath (Glauber): resample one variable from its conditional distribution.
 Ising: $P(s_i = +1) = [1 + e^{-2\beta(h_i+h)}]^{-1}$. Potts:
 $P(s_i = k)\propto e^{\beta n_k}$ with $n_k$ the number of neighbours in state
-$k$. Heisenberg: $u = \cos\vartheta$ relative to the local field has density
+$k$, evaluated as $e^{-\beta(n_\max - n_k)}$ so that it cannot overflow.
+Heisenberg: $u = \cos\vartheta$ relative to the local field has density
 $\propto e^{\kappa u}$ on $[-1,1]$ with $\kappa = \beta|\mathbf h_i|$, sampled by
 inversion as
 $$ u = 1 + \kappa^{-1}\ln\!\left(r + (1-r)e^{-2\kappa}\right),\quad r\sim U(0,1),$$

@@ -72,24 +72,32 @@ def metropolis_sweep(s, nbr, q, boltz, rng, random_order, counts):
 
 
 @njit(cache=True)
-def heatbath_sweep(s, nbr, q, weight, rng, counts, nk):
-    """Sample each site from its conditional distribution; ``weight[n] = exp(beta n)``."""
+def heatbath_sweep(s, nbr, q, boltz, rng, counts, nk):
+    """Sample each site from its conditional distribution, ``P(k) ~ exp(beta nk[k])``.
+
+    The weights are taken relative to the most frequent neighbour state,
+    ``boltz[n_max - nk[k]]`` with ``boltz[d] = exp(-beta d)``.  The largest one is
+    then 1, so at low temperature the sum neither overflows nor vanishes.
+    """
     n, z = nbr.shape
     d_e = 0
     changed = 0
     for i in range(n):
         for k in range(q):
             nk[k] = 0
+        n_max = 0
         for c in range(z):
-            nk[s[nbr[i, c]]] += 1
+            k = s[nbr[i, c]]
+            nk[k] += 1
+            n_max = max(n_max, nk[k])
         total = 0.0
         for k in range(q):
-            total += weight[nk[k]]
+            total += boltz[n_max - nk[k]]
         r = rng.random() * total
         new = q - 1
         cum = 0.0
         for k in range(q):
-            cum += weight[nk[k]]
+            cum += boltz[n_max - nk[k]]
             if r < cum:
                 new = k
                 break
@@ -192,10 +200,8 @@ def run(
     """Execute ``schedule`` ``n_meas`` times recording the energy and occupations."""
     z = nbr.shape[1]
     boltz = np.empty(z + 1)
-    weight = np.empty(z + 1)
     for d in range(z + 1):
         boltz[d] = np.exp(-beta * d)
-        weight[d] = np.exp(beta * d)
     nk = np.empty(q, dtype=np.int64)
     p_add = 1.0 - np.exp(-beta)
     for meas in range(n_meas):
@@ -214,7 +220,7 @@ def run(
                     accepted += acc
                 elif code == HEATBATH:
                     # heat-bath changes are not Metropolis acceptances (see AUX_ACCEPTED)
-                    d_e, _ = heatbath_sweep(s, nbr, q, weight, rng, counts, nk)
+                    d_e, _ = heatbath_sweep(s, nbr, q, boltz, rng, counts, nk)
                     energy += d_e
                 elif code == WOLFF:
                     tag += 1
