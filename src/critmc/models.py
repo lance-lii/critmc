@@ -486,9 +486,10 @@ def build_model(spec: dict[str, Any]) -> Model:
     if kind == "j1j2":  # builds its own square torus with diagonal neighbours
         if spec.get("lattice", "square") != "square":
             raise ValueError(f"the J1-J2 model needs the square lattice, not {spec['lattice']!r}")
-        if len(set(spec.get("shape", ()))) > 1:
-            raise ValueError(f"the J1-J2 model needs an L x L torus, not shape {spec['shape']}")
-        return J1J2(int(spec["L"]), float(spec["g"]), J1=float(spec.get("J1", -1.0)))
+        L, shape = int(spec["L"]), spec.get("shape")
+        if shape is not None and list(shape) != [L, L]:
+            raise ValueError(f"the J1-J2 model needs an L x L torus, L = {L}, not shape {shape}")
+        return J1J2(L, float(spec["g"]), J1=float(spec.get("J1", -1.0)))
     lattice = make_lattice(spec["lattice"], int(spec["L"]), spec.get("shape"))
     if kind == "ising":
         return Ising(lattice, h=float(spec.get("h", 0.0)))
