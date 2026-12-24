@@ -3,12 +3,15 @@
 Typewriter-order Metropolis, alone or repeated, must raise for two-state spins
 (zero-field Ising, q = 2 Potts) on rings of three or more sites and on the
 2 x 2 torus.  Ergodic combinations (random-order Metropolis, heat bath, Wolff,
-a nonzero field, q = 3 Potts, other lattices) must still be accepted.
+a nonzero field, q = 3 Potts, other lattices) must still be accepted.  At
+beta = 0 every flip is accepted, so there the same schedule must raise for
+two-state spins on every lattice and in any field.
 """
 
+import numpy as np
 import pytest
 
-from critmc import Ising, Potts, Simulation, chain, square, triangular
+from critmc import J1J2, ON, Ising, Potts, Simulation, chain, square, triangular
 
 
 @pytest.mark.parametrize(
@@ -48,3 +51,33 @@ def test_sequential_metropolis_is_rejected_where_it_is_not_ergodic(model):
 )
 def test_ergodic_combinations_are_still_accepted(model, updates):
     Simulation(model, 0.5, updates, seed=1)
+
+
+TWO_STATE = [Ising(square(16)), Ising(square(16), h=0.3), Potts(square(16), 2), J1J2(8, 0.7)]
+
+
+@pytest.mark.parametrize("model", TWO_STATE, ids=repr)
+def test_sequential_metropolis_is_rejected_at_infinite_temperature(model):
+    """At beta = 0 each sweep flips every spin, so the chain alternates s <-> -s.
+
+    The energy never moved from that of the initial state, whatever it was
+    (e = -0.125 without an error bar on Ising(square(16)); exact 0).
+    """
+    for updates in ("metropolis", "2*metropolis"):
+        with pytest.raises(ValueError, match="beta = 0"):
+            Simulation(model, 0.0, updates, seed=1)
+    Simulation(model, 1e-3, "metropolis", seed=1)
+
+
+@pytest.mark.parametrize("model", TWO_STATE, ids=repr)
+@pytest.mark.parametrize("updates", ["metropolis+heatbath", "metropolis-random", "heatbath"])
+def test_other_schedules_still_sample_infinite_temperature(model, updates):
+    e = Simulation(model, 0.0, updates, seed=1).run(4000)["e"]
+    assert len(np.unique(e)) > 10
+    assert e.mean() == pytest.approx(-1.0 if model.kind == "potts" else 0.0, abs=0.02)
+
+
+@pytest.mark.parametrize("model", [Potts(square(16), 3), ON(square(16), 2)], ids=repr)
+def test_metropolis_with_a_random_proposal_is_accepted_at_infinite_temperature(model):
+    e = Simulation(model, 0.0, "metropolis", seed=1).run(4000)["e"]
+    assert e.mean() == pytest.approx(-2 / 3 if model.kind == "potts" else 0.0, abs=0.02)
