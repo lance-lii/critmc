@@ -73,13 +73,14 @@ class EnergyLevels:
 
     def window(self, e_min: float | None, e_max: float | None) -> tuple[int, int]:
         """Level range covering per-site energies ``[e_min, e_max]`` (``None`` = open)."""
-        n = self.n_sites
-        lo = 0 if e_min is None else max(0, int(np.ceil(self._fractional(e_min * n))))
-        hi = (
-            self.size - 1
-            if e_max is None
-            else min(self.size - 1, int(np.floor(self._fractional(e_max * n))))
-        )
+        lo, hi = 0, self.size - 1
+        # the tolerance keeps a level that rounding puts just outside an edge
+        if e_min is not None:
+            x = self._fractional(e_min * self.n_sites)
+            lo = max(lo, int(np.ceil(x - 1e-9 * max(1.0, abs(x)))))
+        if e_max is not None:
+            x = self._fractional(e_max * self.n_sites)
+            hi = min(hi, int(np.floor(x + 1e-9 * max(1.0, abs(x)))))
         if lo >= hi:
             raise ValueError("empty energy window")
         return lo, hi

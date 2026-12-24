@@ -16,6 +16,15 @@ def test_energy_levels_mapping():
     assert lv.window(-2.0, 0.0) == (0, 8)
 
 
+def test_energy_window_is_inclusive_despite_rounding():
+    # -1.13 * 100 + 200 = 87 and -1.1 * 100 + 200 = 90, up to rounding errors
+    lv = EnergyLevels.of(Potts(square(10), 10))
+    assert lv.window(-1.13, -1.1) == (87, 90)
+    # edges between two levels still round inwards
+    assert lv.window(-1.1301, -1.1001) == (87, 89)
+    assert lv.window(-1.1299, -1.0999) == (88, 90)
+
+
 @pytest.mark.parametrize("one_over_t", [False, True])
 def test_wang_landau_ising_against_exact_dos(one_over_t):
     L = 6
