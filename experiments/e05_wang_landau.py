@@ -4,12 +4,15 @@ The error of the estimated ln g(E) of the 16 x 16 Ising model is tracked as a
 function of Monte Carlo time for the original algorithm (flatness 80 %,
 ln f halved at every stage) and for the 1/t refinement of Belardinelli and
 Pereyra.  The original algorithm saturates at a finite error, the 1/t
-variant keeps converging like t^(-1/2).  Eight independent runs each.
+variant keeps converging like t^(-1/2).  Eight independent runs each.  An
+original run ends when ln f reaches its final value, for most runs long before
+the last checkpoint, and its error is constant from there on.
 """
 
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 import numpy as np
 from common import banner, data_dir, figure_path, load_results, parse_args, save_results
@@ -22,6 +25,31 @@ from critmc.runner import parallel_map
 
 NAME = "e05_wang_landau"
 L = 16
+
+
+def checkpoint_errors(res, exact):
+    """``(t, ln f, mean error, largest error, levels found)`` at every checkpoint."""
+    v = np.isfinite(exact)
+    errors = []
+    for t, ln_f, ln_g in res.checkpoints:
+        # only the levels found by then, not all those found by the end of the run
+        est = replace(res, visited=ln_g > 0).normalized(ln_g)
+        ok = v & np.isfinite(est)
+        # levels not yet discovered count with the error of a flat guess
+        err = np.abs(np.where(ok, est, 0.0) - exact)[v]
+        errors.append((t, ln_f, float(err.mean()), float(err.max()), int(ok.sum())))
+    return errors
+
+
+def late_slope(t, error, t_min, stops):
+    """Log-log slope of ``error`` from ``t_min`` to the first of the ``stops``.
+
+    After its stop a run repeats its final state at every checkpoint, which
+    says nothing about convergence.  Returns the slope and the number of points.
+    """
+    late = (t >= t_min) & (t <= min(stops))
+    slope = np.polyfit(np.log(t[late]), np.log(error[late]), 1)[0]
+    return float(slope), int(late.sum())
 
 
 def run_one(job):
@@ -38,19 +66,11 @@ def run_one(job):
         checkpoints=checkpoints,
         check_sweeps=50,
     )
-    v = np.isfinite(exact)
-    errors = []
-    for t, ln_f, ln_g in res.checkpoints:
-        est = res.normalized(ln_g)
-        ok = v & np.isfinite(est)
-        # levels not yet discovered count with the error of a flat guess
-        err = np.abs(np.where(ok, est, 0.0) - exact)[v]
-        errors.append((t, ln_f, float(err.mean()), float(err.max()), int(ok.sum())))
     final = res.normalized()
     return {
         "variant": variant,
         "rep": rep,
-        "errors": errors,
+        "errors": checkpoint_errors(res, exact),
         "stages": res.stages,
         "final_ln_g": final,
         "trials": res.trials,
@@ -79,15 +99,17 @@ def main():
         runs = [o for o in out if o["variant"] == variant]
         t = np.array([e[0] for e in runs[0]["errors"]], dtype=float)
         err = np.array([[e[2] for e in r["errors"]] for r in runs])
-        late = t >= t_max / 100
-        slope = np.polyfit(np.log(t[late]), np.log(err.mean(axis=0)[late]), 1)[0]
+        stops = [r["trials"] for r in runs]
+        slope, points = late_slope(t, err.mean(axis=0), t_max / 100, stops)
         final = np.array([r["final_ln_g"] for r in runs])
         summary[variant] = {
             "t": t,
             "mean_error": err.mean(axis=0),
             "sd_error": err.std(axis=0, ddof=1),
             "final_mean_error": float(err[:, -1].mean()),
-            "late_slope": float(slope),
+            "late_slope": slope,
+            "late_points": points,
+            "trials": stops,
             "stages": len(runs[0]["stages"]),
         }
         # thermodynamics from the final estimates
@@ -109,7 +131,8 @@ def main():
         )
         print(
             f"  {variant:>8}: final mean |d ln g| = {summary[variant]['final_mean_error']:.2e}, "
-            f"late slope {slope:+.3f}, max |dc| = {summary[variant]['c_max_abs_dev']:.2e}"
+            f"late slope {slope:+.3f} ({points} points), "
+            f"max |dc| = {summary[variant]['c_max_abs_dev']:.2e}"
         )
     summary["temperatures"] = 1.0 / betas
     summary["c_exact"] = kaufman.specific_heat(betas, L)
@@ -122,7 +145,7 @@ def main():
 def plot(summary):
     """Figures from the (JSON-compatible) summary alone, so ``--replot`` needs no simulation."""
     n_levels = summary["levels"]
-    labels = {"original": "Wang-Landau (ln f → ln f / 2)", "1/t": "1/t refinement"}
+    labels = {"original": "Wang-Landau (ln f $\\to$ ln f / 2)", "1/t": "1/t refinement"}
     fig, axes = P.figure(2, 1, width=3.6, height=2.9)
     ax = axes[0]
     for k, variant in enumerate(("original", "1/t")):
@@ -138,7 +161,16 @@ def plot(summary):
             alpha=0.15,
             linewidth=0,
         )
-        ax.plot(mc_time, mean, color=P.CATEGORICAL[k], linewidth=1.6, label=labels[variant])
+        # dotted after the first run has ended
+        ended = np.searchsorted(np.asarray(d["t"], dtype=float), min(d["trials"]), side="right")
+        ax.plot(
+            mc_time[:ended],
+            mean[:ended],
+            color=P.CATEGORICAL[k],
+            linewidth=1.6,
+            label=labels[variant],
+        )
+        ax.plot(mc_time[ended - 1 :], mean[ended - 1 :], ":", color=P.CATEGORICAL[k], linewidth=1.6)
     d = summary["1/t"]
     t = np.asarray(d["t"], dtype=float) / n_levels
     ref_t = t[t >= t[-1] / 300]
