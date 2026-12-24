@@ -40,6 +40,45 @@ def test_wang_landau_checkpoints_and_stages():
     assert res.stages and res.stages[0]["ln_f"] == 1.0
 
 
+@pytest.fixture(scope="module", params=[False, True], ids=["halving", "1/t"])
+def plain_run(request):
+    """A run without checkpoints, and a function that repeats it with some."""
+
+    def run(checkpoints=None):
+        wl = WangLandau(Ising(square(4)), seed=2)
+        return wl.run(1e-4, one_over_t=request.param, checkpoints=checkpoints)
+
+    return run(), run
+
+
+def _assert_same_run(a, b):
+    np.testing.assert_array_equal(a.ln_g, b.ln_g)
+    np.testing.assert_array_equal(a.visited, b.visited)
+    assert (a.trials, a.ln_f, a.stages) == (b.trials, b.ln_f, b.stages)
+
+
+@pytest.mark.parametrize("checkpoints", [[1], [1, 10, 100, 1000], [1600, 1601, 5000, 5000]])
+def test_checkpoints_do_not_change_the_run(plain_run, checkpoints):
+    plain, run = plain_run
+    res = run(checkpoints)
+    _assert_same_run(res, plain)
+    assert [c[0] for c in res.checkpoints] == checkpoints
+    for t, _, ln_g in res.checkpoints:  # every trial adds ln f = 1 in the first stage
+        if t <= plain.stages[0]["trials"]:
+            assert ln_g.sum() == t
+
+
+def test_checkpoint_shortly_before_the_end_does_not_end_the_run(plain_run):
+    plain, run = plain_run
+    _assert_same_run(run([plain.trials - 100]), plain)
+
+
+@pytest.mark.parametrize("checkpoints", [[0], [0, 1000], [-5, 1000], [0.5]])
+def test_checkpoints_below_one_trial_are_rejected(checkpoints):
+    with pytest.raises(ValueError, match="checkpoints"):
+        WangLandau(Ising(square(4)), seed=1).run(1e-2, checkpoints=checkpoints)
+
+
 def test_wang_landau_potts_window():
     lat = square(4, 3)
     jd = enumeration.potts_joint_dos(lat, 3)

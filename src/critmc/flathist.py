@@ -255,8 +255,13 @@ class WangLandau:
     ) -> WLResult:
         """Iterate until ``ln f < ln_f_final``.
 
-        ``checkpoints`` is an increasing sequence of trial counts at which a
-        copy of ``ln g`` is stored (used to study convergence).
+        The flatness of the histogram and the end of the run (``ln_f_final``,
+        ``max_trials``) are tested every ``check_sweeps`` sweeps.
+
+        ``checkpoints`` is an increasing sequence of trial counts (at least 1)
+        at which a copy of ``ln g`` is stored (used to study convergence).  They
+        do not change the run.  Levels not visited by then are still 0 in the
+        copy, and checkpoints beyond the end of the run store its final state.
         """
         size = self.levels.size
         ln_g = np.zeros(size)
@@ -265,6 +270,8 @@ class WangLandau:
         cps = (
             list(np.asarray(sorted(checkpoints), dtype=np.int64)) if checkpoints is not None else []
         )
+        if cps and cps[0] < 1:
+            raise ValueError("checkpoints must be at least 1 trial")
         saved: list[tuple[int, float, np.ndarray]] = []
         stages: list[dict] = []
         n = self.model.n_sites
@@ -273,19 +280,20 @@ class WangLandau:
         mode_1t = False
         n_levels = 0
         t = 0
+        next_check = check_moves
         t_start = time.perf_counter()
         while True:
-            block = check_moves
-            if cps and cps[0] - t < block:
-                block = int(cps[0] - t)
-            if block > 0:
-                self.idx = self._kernel(ln_g, hist, ln_f, block, t, n_levels, mode_1t)
-                t += block
+            block = (min(next_check, int(cps[0])) if cps else next_check) - t
+            self.idx = self._kernel(ln_g, hist, ln_f, block, t, n_levels, mode_1t)
+            t += block
             seen |= hist > 0
             if mode_1t:
                 ln_f = n_levels / t
             while cps and cps[0] <= t:
                 saved.append((int(cps.pop(0)), float(ln_f), ln_g.copy()))
+            if t < next_check:  # only a checkpoint: no flatness test, no end of the run
+                continue
+            next_check += check_moves
             if not mode_1t:
                 h = hist[seen]
                 ok = (
