@@ -1,6 +1,9 @@
+import json
+
 import numpy as np
 import pytest
 
+from critmc import ON, Ising, Potts, build_model
 from critmc.lattice import chain, cubic, hypercubic, make_lattice, square, triangular
 from critmc.rng import make_rng, spawn_rngs
 
@@ -80,6 +83,34 @@ def test_invalid_lattices():
         hypercubic((1, 4))
     with pytest.raises(ValueError):
         make_lattice("kagome", 4)
+
+
+@pytest.mark.parametrize("make", [Ising, lambda lat: Potts(lat, 3), lambda lat: ON(lat, 2)])
+@pytest.mark.parametrize("lat", [square(4, 8), triangular(4, 6), hypercubic((4, 4, 8))], ids=repr)
+def test_spec_keeps_the_shape_of_a_rectangular_lattice(lat, make):
+    model = make(lat)
+    # a list, as it comes back from JSON
+    assert model.spec()["shape"] == list(lat.shape)
+    assert json.loads(json.dumps(model.spec())) == model.spec()
+    rebuilt = build_model(model.spec())
+    assert rebuilt.spec() == model.spec()
+    assert (rebuilt.lattice.name, rebuilt.lattice.shape) == (lat.name, lat.shape)
+    np.testing.assert_array_equal(rebuilt.lattice.nbr, lat.nbr)
+
+
+@pytest.mark.parametrize("lat", [chain(6), square(4), cubic(4), triangular(5)], ids=repr)
+def test_spec_of_a_lattice_with_equal_extents_has_no_shape(lat):
+    # cached results record the spec, so it must not change
+    assert Ising(lat).spec() == {"model": "ising", "lattice": lat.name, "L": lat.L, "h": 0.0}
+    assert build_model(Ising(lat).spec()).lattice.shape == lat.shape
+
+
+@pytest.mark.parametrize(
+    "name, shape", [("square", (8, 4)), ("square", (4, 4, 4)), ("cubic", (4, 8)), ("chain", (4, 4))]
+)
+def test_shape_must_fit_the_lattice(name, shape):
+    with pytest.raises(ValueError, match="shape"):
+        make_lattice(name, 4, shape)
 
 
 def test_rng_streams_are_reproducible_and_distinct():

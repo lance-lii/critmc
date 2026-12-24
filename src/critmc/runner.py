@@ -36,7 +36,8 @@ __all__ = ["Task", "StaleCacheError", "run_task", "run_tasks", "parallel_map", "
 class Task:
     """One canonical Markov chain.
 
-    ``model`` is a model spec such as ``{"model": "ising", "lattice": "square", "L": 32}``.
+    ``model`` is a model spec such as ``{"model": "ising", "lattice": "square", "L": 32}``;
+    a lattice whose extents differ also has ``"shape": [32, 64]``.
     """
 
     model: dict[str, Any]
@@ -55,7 +56,8 @@ class Task:
         if self.name:
             return f"{self.name}.npz"
         tag = "_".join(str(k) for k in self.keys) or "run"
-        return f"{self.model['model']}_L{self.model['L']}_b{self.beta:.8f}_{tag}.npz"
+        size = "x".join(str(n) for n in self.model.get("shape", [self.model["L"]]))
+        return f"{self.model['model']}_L{size}_b{self.beta:.8f}_{tag}.npz"
 
 
 class StaleCacheError(ValueError):
