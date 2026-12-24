@@ -60,14 +60,22 @@ def _spectrum(beta: float, n: int, l_max: int):
     return lam, d1, d2, deg
 
 
-def _moments(beta: float, n_sites: int, n: int, l_max: int | None):
+def _moments(beta: float, n_sites: int, n: int, l_max: int | None, growth: float = 1.0):
     if l_max is None:
         # (lambda_l / lambda_0)^N falls like exp(-N l^2 / (2 beta)) at large beta
         l_max = max(60, int(np.ceil(10.0 * np.sqrt(abs(beta) / n_sites))))
     lam, d1, d2, deg = _spectrum(beta, n, l_max)
     lead = lam.max()
     r = lam / lead
-    z = np.sum(deg * r**n_sites)
+    w = deg * r**n_sites
+    z = np.sum(w)
+    # at beta < 0 the terms of an odd ring alternate in sign and cancel. That enlarges the
+    # rounding error, which the caller's formula multiplies by ``growth``
+    if np.finfo(float).eps * growth * (np.sum(np.abs(w)) - z) > 1e-6 * z:
+        raise ValueError(
+            f"the eigenvalue sum of a ring with an odd number of sites ({n_sites}) cancels "
+            f"at beta = {beta:g}: too few digits are left"
+        )
     # d/dbeta lambda^N = N lambda^(N-1) lambda' and
     # d^2/dbeta^2 lambda^N = N lambda^(N-2) [(N-1) lambda'^2 + lambda lambda''],
     # without dividing by the high orders that underflow to 0 at small beta
@@ -82,6 +90,9 @@ def on_ring_energy(beta: float, n_sites: int, n: int, l_max: int | None = None) 
 
     ``l_max`` is the highest order summed; by default it grows with ``beta`` so
     that the sum is converged.
+
+    Raises ``ValueError`` for an odd ring at a ``beta`` so negative that the sum
+    cancels to rounding error, about -16 for 3 sites and further out for longer rings.
     """
     if n_sites < 3:
         raise ValueError("ring needs at least 3 sites")
@@ -90,8 +101,13 @@ def on_ring_energy(beta: float, n_sites: int, n: int, l_max: int | None = None) 
 
 
 def on_ring_specific_heat(beta: float, n_sites: int, n: int, l_max: int | None = None) -> float:
-    """Exact specific heat per site ``beta^2 (<E^2> - <E>^2) / N`` of the ring."""
+    """Exact specific heat per site ``beta^2 (<E^2> - <E>^2) / N`` of the ring.
+
+    Odd rings at negative ``beta`` are refused as in :func:`on_ring_energy`, but
+    earlier: from about -12 for 3 sites.
+    """
     if n_sites < 3:
         raise ValueError("ring needs at least 3 sites")
-    first, second = _moments(float(beta), n_sites, n, l_max)
+    # the variance is N / beta^2 or so, out of terms of order N^2
+    first, second = _moments(float(beta), n_sites, n, l_max, growth=beta**2 * n_sites)
     return beta**2 * (second - first**2) / n_sites

@@ -243,15 +243,14 @@ def test_on_ring_at_small_beta(n, n_sites):
         assert chains.on_ring_specific_heat(b, n_sites, n) == pytest.approx(b * b / n, rel=1e-3)
 
 
-@pytest.mark.parametrize("n", [2, 3])
-@pytest.mark.parametrize("n_sites", [3, 4, 100])
-@pytest.mark.parametrize("beta", [300.0, 800.0, 3000.0])
-def test_on_ring_at_large_beta(n, n_sites, beta):
-    """Against the same sums in 40 digits with three times the orders they need."""
-    with mp.workdps(40):
-        b = mp.mpf(beta)
+def _on_ring_mp(beta, n_sites, n, dps=40):
+    """Energy and specific heat from the same sums in ``dps`` digits with three times the
+    orders they need."""
+    with mp.workdps(dps):
+        b = mp.mpf(abs(beta))
+        sign = 1 if beta > 0 else -1
         shift = mp.mpf(n - 2) / 2
-        top = 60 + int(30 * np.sqrt(beta / n_sites))
+        top = 60 + int(30 * np.sqrt(abs(beta) / n_sites))
         # b^-shift I_{l+shift}(b), whose derivatives follow from I' = I_{+1} + (order / b) I
         bes = [mp.besseli(l + shift, b) * mp.exp(-b) for l in range(top + 3)]
         z = first = second = mp.mpf(0)
@@ -259,15 +258,45 @@ def test_on_ring_at_large_beta(n, n_sites, beta):
             i0, i1, i2 = bes[l : l + 3]
             d1 = i1 + l * i0 / b
             d2 = i2 + (2 * l + 1) * i1 / b + l * (l - 1) * i0 / b**2
-            deg = 2 * l + 1 if n == 3 else (1 if l == 0 else 2)
+            # lambda_l(-b) = (-1)^l lambda_l(b)
+            deg = (2 * l + 1 if n == 3 else (1 if l == 0 else 2)) * sign ** (l * n_sites)
             z += deg * i0**n_sites
-            first += deg * n_sites * i0 ** (n_sites - 1) * d1
+            first += sign * deg * n_sites * i0 ** (n_sites - 1) * d1
             second += deg * n_sites * i0 ** (n_sites - 2) * ((n_sites - 1) * d1**2 + i0 * d2)
         u = float(-first / z / n_sites)
         c = float(b**2 * (second / z - (first / z) ** 2) / n_sites)
+    return u, c
+
+
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 100])
+@pytest.mark.parametrize("beta", [300.0, 800.0, 3000.0])
+def test_on_ring_at_large_beta(n, n_sites, beta):
+    u, c = _on_ring_mp(beta, n_sites, n)
     assert chains.on_ring_energy(beta, n_sites, n) == pytest.approx(u, abs=1e-14)
     # <E^2> - <E>^2 is of order N^2 and cancels to N / beta^2
     assert chains.on_ring_specific_heat(beta, n_sites, n) == pytest.approx(c, rel=1e-5)
+
+
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 5, 7, 21, 100])
+def test_on_ring_at_negative_beta_is_accurate_or_refused(n, n_sites):
+    """The eigenvalue sum of an odd ring alternates in sign and ends up all rounding error."""
+    refused = {chains.on_ring_energy: [], chains.on_ring_specific_heat: []}
+    betas = [-1.0, -5.0, -10.0, -12.0, -15.0, -20.0, -25.0, -30.0, -40.0, -50.0, -100.0, -800.0]
+    for beta in betas:
+        for f, ref in zip(refused, _on_ring_mp(beta, n_sites, n, dps=100), strict=True):
+            try:
+                value = f(beta, n_sites, n)
+            except ValueError as e:
+                assert "cancels" in str(e)
+                refused[f].append(beta)
+            else:
+                assert value == pytest.approx(ref, rel=1e-5)
+    for bad in refused.values():
+        # refused from some beta downwards, and never for an even ring
+        assert bad == (betas[len(betas) - len(bad) :] if n_sites % 2 else [])
+        assert -10.0 not in bad
 
 
 def test_potts_enumeration_consistency():
