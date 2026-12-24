@@ -40,6 +40,12 @@ def energy(s, bonds, jb):
 
 @njit(cache=True)
 def metropolis_sweep(s, nbr, jn, beta, rng):
+    """Typewriter Metropolis sweep; returns the energy change.
+
+    A flip with ``dE = 0`` is accepted with probability 1/2, not always: forced
+    zero-energy flips can make the sweep non-ergodic for ``+-J`` couplings (rings,
+    tori of width 2).  With Gaussian couplings ``dE = 0`` does not occur.
+    """
     n, z = nbr.shape
     d_total = 0.0
     for i in range(n):
@@ -47,7 +53,7 @@ def metropolis_sweep(s, nbr, jn, beta, rng):
         for k in range(z):
             h += jn[i, k] * s[nbr[i, k]]
         d_e = 2.0 * s[i] * h
-        if d_e <= 0.0 or rng.random() < np.exp(-beta * d_e):
+        if d_e < 0.0 or rng.random() < (0.5 if d_e == 0.0 else np.exp(-beta * d_e)):
             s[i] = -s[i]
             d_total += d_e
     return d_total

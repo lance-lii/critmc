@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from critmc import cubic, square
+from critmc import chain, cubic, square
 from critmc.exact.enumeration import ea_energies
 from critmc.glass import (
     DisorderAverage,
@@ -50,6 +50,30 @@ def test_parallel_tempering_matches_enumeration(small_sample):
         assert eq["ql"][k] == pytest.approx(np.mean(corr[b[:, 0], b[:, 1]] ** 2), abs=0.01)
     assert np.all(run.swap_rate > 0.3)
     assert run.trips.sum() > 100
+
+
+@pytest.mark.parametrize(
+    "ea",
+    [
+        EdwardsAnderson(chain(8), np.ones(8)),
+        EdwardsAnderson(chain(8), disorder="bimodal", seed=1),
+        EdwardsAnderson(square(2, 3), disorder="bimodal", seed=0),
+    ],
+    ids=["ring, J = 1", "ring, J = +-1", "2 x 3 torus, J = +-1"],
+)
+def test_equal_couplings_are_sampled_ergodically(ea):
+    """Regression: couplings of one magnitude gave energies that depended on the seed.
+
+    Every flip with dE = 0 was accepted, so in site order such flips were forced
+    and the states split into separate classes.  Longer runs did not help: the
+    ferromagnetic ring at T = 0.7 gave e = -0.68 or -0.48 instead of -0.957.
+    """
+    energies = ea_energies(ea.lattice, ea.couplings)
+    for seed in range(3):
+        run = ParallelTempering(ea, [2.0, 1.5, 1.0, 0.7], seed=seed).run(16)
+        for T, e in zip(run.temperatures, run.equilibrium()["e"]):
+            w = np.exp(-(energies - energies.min()) / T)
+            assert e == pytest.approx(w @ energies / w.sum() / ea.n_sites, abs=0.02)
 
 
 def test_gaussian_identity_and_disorder_average():
