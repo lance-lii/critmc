@@ -470,6 +470,9 @@ class Multicanonical:
     exceed that of every visited level and hold the walk there.  A bare array
     is taken as it stands, so mark such levels with ``-inf`` (as
     :meth:`WLResult.normalized` does) before passing one.
+
+    ``e_window`` defaults to the window of a :class:`WLResult`, and to all
+    levels for a bare array.  The walk starts on an allowed level.
     """
 
     def __init__(
@@ -482,15 +485,19 @@ class Multicanonical:
     ):
         self.model = model
         self.levels = EnergyLevels.of(model)
+        window = (0, self.levels.size - 1)
         if isinstance(ln_g, WLResult):
+            window = ln_g.window
             ln_g = np.where(ln_g.visited, ln_g.ln_g, -np.inf)
         if len(ln_g) != self.levels.size:
             raise ValueError("ln_g does not match the model's energy levels")
-        self.window = self.levels.window(*e_window) if e_window else (0, self.levels.size - 1)
+        self.window = self.levels.window(*e_window) if e_window else window
         lo, hi = self.window
         ln_g = np.asarray(ln_g, dtype=np.float64).copy()
         inside = ln_g[lo : hi + 1]
         finite = np.isfinite(inside)
+        if not finite.any():
+            raise ValueError("ln_g has no allowed level in the energy window")
         if not finite.all():
             # never-visited levels inside the window (e.g. forbidden energies): forbid them
             inside[~finite] = np.inf
@@ -499,6 +506,10 @@ class Multicanonical:
         self.rng = make_rng(seed)
         self.state = model.initial_state("random", self.rng)
         self.idx = _walk_into_window(model, self.state, self.levels, lo, hi, self.rng)
+        if not finite[self.idx - lo]:  # go on to the nearest allowed level
+            allowed = lo + np.flatnonzero(finite)
+            goal = int(allowed[np.argmin(np.abs(allowed - self.idx))])
+            self.idx = _walk_into_window(model, self.state, self.levels, goal, goal, self.rng)
         self.hist = np.zeros(self.levels.size, dtype=np.int64)
 
     def run(self, n_meas: int, sweeps_per_meas: int = 1, n_therm: int = 0) -> MucaResult:

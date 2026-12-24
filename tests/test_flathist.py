@@ -151,3 +151,51 @@ def test_multicanonical_wl_result_matches_its_array_when_all_levels_were_visited
     a = Multicanonical(model, res.ln_g, e_window=(-1.95, -0.6), seed=10).run(5000)
     b = Multicanonical(model, res, e_window=(-1.95, -0.6), seed=10).run(5000)
     np.testing.assert_array_equal(a.level_series, b.level_series)
+
+
+def test_multicanonical_takes_the_window_of_a_wl_result():
+    L, b = 8, 0.44
+    model = Ising(square(L))
+    res = WangLandau(model, e_window=(-1.9, -1.0), seed=1).run(1e-6)
+    exact = dos.ising_dos(L).log_g
+    lo, hi = res.window
+    e = res.energies[lo : hi + 1]
+    p = np.exp(exact[lo : hi + 1] - b * e)
+    for seed in range(4):
+        mu = Multicanonical(model, res, seed=seed)
+        assert mu.window == res.window
+        out = mu.run(20_000)
+        assert out.canonical(b)["u"][0] == pytest.approx(p @ e / p.sum() / L**2, abs=0.01)
+    # an explicit window still wins
+    narrow = Multicanonical(model, res, e_window=(-1.8, -1.2), seed=1)
+    assert narrow.window == res.levels.window(-1.8, -1.2)
+
+
+def test_multicanonical_never_starts_or_walks_on_forbidden_levels():
+    # the random start is close to E = 0, exactly where these levels are missing
+    ln_g = dos.ising_dos(4).log_g.copy()
+    missed = [7, 8, 9]
+    ln_g[missed] = -np.inf
+    model = Ising(square(4))
+    for seed in range(50):
+        out = Multicanonical(model, ln_g, seed=seed).run(200)
+        assert out.hist[missed].sum() == 0
+        assert np.isfinite(out.canonical(0.44)["u"]).all()
+
+
+def test_multicanonical_starts_on_an_allowed_level_of_an_open_window():
+    # an array whose finite entries cover low energies only, and no window given
+    ln_g = dos.ising_dos(8).log_g.copy()
+    ln_g[17:] = -np.inf
+    model = Ising(square(8))
+    for seed in range(4):
+        mu = Multicanonical(model, ln_g, seed=seed)
+        assert mu.idx == mu.levels.index(model.energy(mu.state))
+        assert mu.run(500).hist[17:].sum() == 0
+
+
+def test_multicanonical_without_any_allowed_level_is_rejected():
+    ln_g = dos.ising_dos(4).log_g.copy()
+    ln_g[:5] = -np.inf
+    with pytest.raises(ValueError, match="allowed"):
+        Multicanonical(Ising(square(4)), ln_g, e_window=(None, -1.0), seed=1)

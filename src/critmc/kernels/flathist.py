@@ -8,7 +8,9 @@ Energy levels are addressed by an integer index:
 
 Moves that would leave the window ``[lo, hi]`` are rejected, and the current
 level is updated as for a rejected move, which keeps the walk unbiased at the
-window edges [Schulz, Binder, Mueller & Landau, PRE 67, 067102 (2003)].
+window edges [Schulz, Binder, Mueller & Landau, PRE 67, 067102 (2003)].  The
+multicanonical walks reject moves to levels with weight zero (``ln w = -inf``)
+in the same way.
 """
 
 from __future__ import annotations
@@ -86,7 +88,7 @@ def muca_ising(s, nbr, idx, m, ln_w, hist, n_meas, moves_per_meas, lo, hi, rng, 
             for k in range(z):
                 field += s[nbr[i, k]]
             new = idx + (si * field) // 2
-            if lo <= new <= hi and _accept(ln_w[idx], ln_w[new], rng):
+            if lo <= new <= hi and _accept(ln_w[idx], ln_w[new], rng) and ln_w[new] > -np.inf:
                 s[i] = -si
                 idx = new
                 m -= 2 * si
@@ -118,7 +120,7 @@ def muca_potts(
                 elif v == new_state:
                     n_new += 1
             new = idx + n_old - n_new
-            if lo <= new <= hi and _accept(ln_w[idx], ln_w[new], rng):
+            if lo <= new <= hi and _accept(ln_w[idx], ln_w[new], rng) and ln_w[new] > -np.inf:
                 s[i] = new_state
                 counts[old] -= 1
                 counts[new_state] += 1
