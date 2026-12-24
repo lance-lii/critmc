@@ -289,7 +289,7 @@ def e05(r) -> str:
             [
                 label,
                 f"{d['final_mean_error']:.2e}",
-                f"{d['late_slope']:+.2f}",
+                f"{d['late_slope']:+.2f} ({d['late_points']} points)",
                 f"{d['c_max_abs_dev']:.1e}",
             ]
         )

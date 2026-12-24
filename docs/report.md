@@ -22,7 +22,7 @@ gives the headline result of each study that has one (E10 measures throughput,
 | exact g(E), Fisher zeros (E02) | exact integer g(E) up to L = 64 (g_max ≈ 10¹²³¹); 1/ν from zeros → 1.00013 at L = 512 | 1 |
 | 2D Ising FSS, L ≤ 256 (E03) | 1/ν = 0.9995(35), γ/ν = 1.7504(11), β/ν = 0.1248(7) (errors × √(χ²/dof)), β_c = 0.440717(16) | 1, 7/4, 1/8, 0.4406868 |
 | dynamics (E04) | z_Metropolis = 2.12(3), z_heat-bath = 2.18(5), z_SW = 0.22(1), z_Wolff = 0.16(1) (all from m²) | 2.1667(5), ≈ 0.25 |
-| Wang–Landau (E05) | 1/t refinement: error ∝ t^−0.55, 10× below the saturated original | t^−1/2 |
+| Wang–Landau (E05) | 1/t refinement: error ∝ t^−0.55, 12× below the saturated original | t^−1/2 |
 | q = 10 Potts (E06) | latent heat 0.6937(51), β_c = 1.42561(33) | 0.696049, 1.4260624 (exact) |
 | XY model (E07) | T_BKT = 0.8917(5) (Weber–Minnhagen) | 0.89294(8) |
 | 3D Ising (E08) | β_c = 0.2216505(40), 1/ν = 1.591(12), γ/ν = 1.957(5) | 0.221654626(5), 1.58737, 1.96370 |
@@ -508,27 +508,37 @@ does the $1/t$ refinement fix the known saturation of the original algorithm?
 **Setup.** 16×16 Ising model, full energy range (255 levels), eight
 independent runs of each variant up to $10^{10}$ trial moves. The error
 $\overline{|\ln\hat g - \ln g_\text{exact}|}$ is measured against the exact
-density of states of E02 at 36 logarithmically spaced times.
+density of states of E02 at 36 logarithmically spaced times. A run of the
+original algorithm ends when $\ln f$ has been halved to $10^{-15}$. That
+happened between $6.3\times10^8$ and $1.6\times10^9$ trials in seven of the
+eight runs, and the error is constant from there on (dotted in panel a). The
+eighth run did not finish within $10^{10}$ trials: its $\ln\hat g$ had frozen
+up to 0.24 too high at the low-energy end, and the level that is worst off
+then expects 79.9 % of the mean histogram, just below the 80 % criterion. The
+late slope is fitted from $10^8$ trials to the end of the first run to stop: 6
+points for the original algorithm, 15 for the $1/t$ refinement, whose runs all
+last $10^{10}$ trials.
 
 **Result.**
 
 | algorithm | mean \|Δ ln g\| at t = 10¹⁰ | late slope of the error | max \|Δc\|, T = 1.5–3.5 |
 |---|---|---|---|
-| Wang–Landau (flatness 80 %) | 3.4 × 10⁻² | −0.03 | 4.3 × 10⁻³ |
-| 1/t refinement | 3.6 × 10⁻³ | −0.55 | 7.3 × 10⁻⁴ |
+| Wang–Landau (flatness 80 %) | 3.9 × 10⁻² | −0.25 | 1.3 × 10⁻² |
+| 1/t refinement | 3.1 × 10⁻³ | −0.55 | 1.8 × 10⁻³ |
 
 ![Wang–Landau convergence](figures/e05_wang_landau_convergence.png)
 
-Both variants behave identically until $t\approx10^6$ (in units of trials per
-level). Then the original algorithm freezes: halving $\ln f$ after every flat
-histogram makes the modification factor vanish faster than the statistical
-noise averages out, and the error stops decreasing (slope −0.03). With
-$\ln f = N_\text{levels}/t$ the error keeps decaying with slope $-0.55$,
-consistent with the predicted $t^{-1/2}$, and ends ten times smaller. This
-matters downstream: the run-to-run spread of the specific heat near $T_c$
-(panel b) shrinks from $\pm2\times10^{-2}$ to $\pm2\times10^{-3}$. This
-reproduces the central result of Belardinelli & Pereyra (2007) against an
-exact reference.
+Both variants agree within the scatter between runs until $t\approx10^6$ (in
+units of trials per level). Then the original algorithm freezes: halving $\ln
+f$ after every flat histogram makes the modification factor vanish faster than
+the statistical noise averages out, and the error stops decreasing. It levels
+off at $3.9\times10^{-2}$ from about $4\times10^8$ trials on, before any run
+has ended; the slope of −0.25 covers this bend. With $\ln f =
+N_\text{levels}/t$ the error keeps decaying with slope $-0.55$, consistent
+with the predicted $t^{-1/2}$, and ends twelve times smaller. This matters
+downstream: the run-to-run spread of the specific heat near $T_c$ (panel b)
+shrinks from $\pm2\times10^{-2}$ to $\pm2\times10^{-3}$. This reproduces the
+central result of Belardinelli & Pereyra (2007) against an exact reference.
 
 ## 9. A strongly first-order transition: the 10-state Potts model (E06)
 
