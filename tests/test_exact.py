@@ -54,6 +54,34 @@ def test_onsager_thermodynamic_consistency():
     assert onsager.T_C == pytest.approx(2.269185314213022)
 
 
+def _onsager_mp(T):
+    """Energy and specific heat of Onsager's solution at the float ``T``, to 40 digits."""
+    with mp.workdps(60):
+
+        def u(k):
+            t = mp.tanh(2 * k)
+            a = 2 * t * t - 1
+            return -(1 + 2 / mp.pi * a * mp.ellipk(1 - a * a)) / t
+
+        k = 1 / mp.mpf(float(T))
+        return float(u(k)), float(-(k**2) * mp.diff(u, k, h=mp.mpf(10) ** -25))
+
+
+@pytest.mark.parametrize("dt", [1e-13, 1e-10, 1e-8, 1e-6, 1e-4])
+def test_onsager_close_to_the_critical_point(dt):
+    for T in (onsager.T_C - dt, onsager.T_C + dt):
+        u, c = _onsager_mp(T)
+        assert onsager.energy(T) == pytest.approx(u, abs=1e-14)
+        # the log is as sharp as T - T_c is in double precision
+        assert onsager.specific_heat(T) == pytest.approx(c, rel=1e-16 / dt + 1e-13)
+
+
+def test_onsager_specific_heat_at_the_critical_point_is_not_nan():
+    c = onsager.specific_heat(np.array([1.0, onsager.T_C, 5.0]))
+    assert not np.isnan(c).any()
+    assert c[1] > 15
+
+
 def test_exact_dos_small_lattice_matches_enumeration():
     d = dos.ising_dos(4)
     jd = enumeration.ising_joint_dos(square(4))

@@ -238,10 +238,14 @@ $$ -\beta f = \frac{\ln 2}{2} + \frac1{2\pi}\int_0^\pi
 \ln\!\Big[\cosh^2 2K + \frac1k\sqrt{1 + k^2 - 2k\cos 2\theta}\Big]d\theta,\qquad k = \sinh^{-2}2K,$$
 $$ u = -\coth 2K\Big[1 + \frac2\pi(2\tanh^2 2K - 1)\mathbf K(\kappa)\Big],$$
 $$ m_0 = (1 - \sinh^{-4} 2K)^{1/8}\ (T<T_c),\qquad K_c = \tfrac12\ln(1+\sqrt2). $$
-The specific heat is obtained by differentiating $u$ analytically, with
-$d\mathbf K/d\kappa = \mathbf E/[\kappa(1-\kappa^2)] - \mathbf K/\kappa$ and
-$d\kappa/dK = 4(1-\sinh^2 2K)/\cosh^3 2K$. The indeterminate $0\cdot\infty$ at
-$K_c$ is resolved by its limit. The implementation is checked against
+Differentiating $u$ analytically gives the specific heat
+$$ c = \frac4\pi(K\coth 2K)^2\Big\{\mathbf K(\kappa) - \mathbf E(\kappa)
+- \mathrm{sech}^2 2K\Big[\frac\pi2 + (2\tanh^2 2K - 1)\mathbf K(\kappa)\Big]\Big\}.$$
+$\mathbf K(\kappa)$ diverges at $K_c$, so the code evaluates it from the
+complementary parameter $1 - \kappa^2 = (2\tanh^2 2K - 1)^2$, formed without
+cancellation. The $0\cdot\infty$ in $u$ at $K_c$ is replaced by its limit 0.
+The implementation is checked against 60-digit evaluation down to
+$|T - T_c| = 10^{-13}$, against
 numerical derivatives of $f$ and $u$, and against Kaufman's formula at
 $L = 400$ to $10^{-9}$.
 
