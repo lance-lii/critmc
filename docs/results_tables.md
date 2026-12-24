@@ -144,8 +144,8 @@ _critmc 1.0.0, seed 20260924._
 
 | algorithm | mean \|Δ ln g\| at t = 1e+10 | late slope of error | max \|Δc\| (T = 1.5–3.5) |
 |---|---|---|---|
-| Wang–Landau | 3.42e-02 | -0.03 | 4.3e-03 |
-| 1/t refinement | 3.58e-03 | -0.55 | 7.3e-04 |
+| Wang–Landau | 3.87e-02 | -0.25 (6 points) | 1.3e-02 |
+| 1/t refinement | 3.13e-03 | -0.55 (15 points) | 1.8e-03 |
 
 ## E06 — first-order transition of the 10-state Potts model
 _critmc 1.0.0, seed 20260924._
