@@ -20,10 +20,18 @@ from scipy import special
 __all__ = ["on_ring_energy", "on_ring_specific_heat"]
 
 
+def _spherical_ive(l, beta: float):
+    """``i_l(beta) exp(-|beta|)``; the unscaled function overflows near ``beta = 700``."""
+    if beta == 0:
+        return np.where(l == 0, 1.0, 0.0)
+    x = abs(beta)
+    return np.sqrt(np.pi / 2) / np.sqrt(x) * special.ive(l + 0.5, x) * np.sign(beta) ** l
+
+
 def _spectrum(beta: float, n: int, l_max: int):
     """Scaled eigenvalues, their first two beta-derivatives and degeneracies.
 
-    A common factor ``exp(beta)`` is removed from every eigenvalue; it cancels
+    A common factor ``exp(|beta|)`` is removed from every eigenvalue; it cancels
     in all normalised averages.
     """
     if n == 2:
@@ -35,42 +43,53 @@ def _spectrum(beta: float, n: int, l_max: int):
         deg = np.ones_like(lam)
     elif n == 3:
         l = np.arange(0, l_max + 1)
-        scale = np.exp(-beta)
-        lam = special.spherical_in(l, beta) * scale
-        d1 = special.spherical_in(l, beta, derivative=True) * scale
-        # i_l'' from the modified spherical Bessel equation
-        with np.errstate(divide="ignore", invalid="ignore"):
-            d2 = lam * (1.0 + l * (l + 1) / beta**2) - 2.0 / beta * d1
+        lam = _spherical_ive(l, beta)
+        lo1, lo2 = _spherical_ive(abs(l - 1), beta), _spherical_ive(abs(l - 2), beta)
+        up1, up2 = _spherical_ive(l + 1, beta), _spherical_ive(l + 2, beta)
+        # i_l' = (l i_{l-1} + (l + 1) i_{l+1}) / (2l + 1), applied twice for i_l''; the
+        # orders below zero have zero weight
+        d1 = (l * lo1 + (l + 1) * up1) / (2 * l + 1)
+        d2 = (
+            l * (l - 1) / (2 * l - 1) * lo2
+            + (l**2 / (2 * l - 1) + (l + 1) ** 2 / (2 * l + 3)) * lam
+            + (l + 1) * (l + 2) / (2 * l + 3) * up2
+        ) / (2 * l + 1)
         deg = 2.0 * l + 1.0
     else:
         raise ValueError("only n = 2 (XY) and n = 3 (Heisenberg) are supported")
     return lam, d1, d2, deg
 
 
-def _moments(beta: float, n_sites: int, n: int, l_max: int):
+def _moments(beta: float, n_sites: int, n: int, l_max: int | None):
+    if l_max is None:
+        # (lambda_l / lambda_0)^N falls like exp(-N l^2 / (2 beta)) at large beta
+        l_max = max(60, int(np.ceil(10.0 * np.sqrt(abs(beta) / n_sites))))
     lam, d1, d2, deg = _spectrum(beta, n, l_max)
     lead = lam.max()
     r = lam / lead
-    w = deg * r**n_sites
-    z = w.sum()
-    # d/dbeta ln(lambda^N) = N lambda'/lambda and
-    # d^2/dbeta^2 lambda^N = N lambda^(N-2) [(N-1) lambda'^2 + lambda lambda'']
-    g1 = n_sites * d1 / lam
-    g2 = n_sites * ((n_sites - 1) * (d1 / lam) ** 2 + d2 / lam)
-    first = np.sum(w * g1) / z
-    second = np.sum(w * g2) / z
+    z = np.sum(deg * r**n_sites)
+    # d/dbeta lambda^N = N lambda^(N-1) lambda' and
+    # d^2/dbeta^2 lambda^N = N lambda^(N-2) [(N-1) lambda'^2 + lambda lambda''],
+    # without dividing by the high orders that underflow to 0 at small beta
+    d1, d2 = d1 / lead, d2 / lead
+    first = np.sum(deg * n_sites * r ** (n_sites - 1) * d1) / z
+    second = np.sum(deg * n_sites * r ** (n_sites - 2) * ((n_sites - 1) * d1**2 + r * d2)) / z
     return first, second
 
 
-def on_ring_energy(beta: float, n_sites: int, n: int, l_max: int = 60) -> float:
-    """Exact ``<E>/N`` of a periodic ring of ``n_sites`` O(n) spins."""
+def on_ring_energy(beta: float, n_sites: int, n: int, l_max: int | None = None) -> float:
+    """Exact ``<E>/N`` of a periodic ring of ``n_sites`` O(n) spins.
+
+    ``l_max`` is the highest order summed; by default it grows with ``beta`` so
+    that the sum is converged.
+    """
     if n_sites < 3:
         raise ValueError("ring needs at least 3 sites")
     first, _ = _moments(float(beta), n_sites, n, l_max)
     return -first / n_sites
 
 
-def on_ring_specific_heat(beta: float, n_sites: int, n: int, l_max: int = 60) -> float:
+def on_ring_specific_heat(beta: float, n_sites: int, n: int, l_max: int | None = None) -> float:
     """Exact specific heat per site ``beta^2 (<E^2> - <E>^2) / N`` of the ring."""
     if n_sites < 3:
         raise ValueError("ring needs at least 3 sites")

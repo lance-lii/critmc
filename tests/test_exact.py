@@ -219,6 +219,44 @@ def test_on_chain_limits():
     assert -(b**2) * du == pytest.approx(chains.on_ring_specific_heat(b, 6, 3), rel=1e-6)
 
 
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 100])
+def test_on_ring_at_small_beta(n, n_sites):
+    """``u = -beta / n`` and ``c = beta^2 / n`` to leading order, exactly 0 at ``beta = 0``."""
+    assert chains.on_ring_energy(0.0, n_sites, n) == 0.0
+    assert chains.on_ring_specific_heat(0.0, n_sites, n) == 0.0
+    for b in (1e-12, 1e-5, 1e-4, -1e-4):
+        assert chains.on_ring_energy(b, n_sites, n) == pytest.approx(-b / n, rel=1e-3)
+        assert chains.on_ring_specific_heat(b, n_sites, n) == pytest.approx(b * b / n, rel=1e-3)
+
+
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 100])
+@pytest.mark.parametrize("beta", [300.0, 800.0, 3000.0])
+def test_on_ring_at_large_beta(n, n_sites, beta):
+    """Against the same sums in 40 digits with three times the orders they need."""
+    with mp.workdps(40):
+        b = mp.mpf(beta)
+        shift = mp.mpf(n - 2) / 2
+        top = 60 + int(30 * np.sqrt(beta / n_sites))
+        # b^-shift I_{l+shift}(b), whose derivatives follow from I' = I_{+1} + (order / b) I
+        bes = [mp.besseli(l + shift, b) * mp.exp(-b) for l in range(top + 3)]
+        z = first = second = mp.mpf(0)
+        for l in range(top):
+            i0, i1, i2 = bes[l : l + 3]
+            d1 = i1 + l * i0 / b
+            d2 = i2 + (2 * l + 1) * i1 / b + l * (l - 1) * i0 / b**2
+            deg = 2 * l + 1 if n == 3 else (1 if l == 0 else 2)
+            z += deg * i0**n_sites
+            first += deg * n_sites * i0 ** (n_sites - 1) * d1
+            second += deg * n_sites * i0 ** (n_sites - 2) * ((n_sites - 1) * d1**2 + i0 * d2)
+        u = float(-first / z / n_sites)
+        c = float(b**2 * (second / z - (first / z) ** 2) / n_sites)
+    assert chains.on_ring_energy(beta, n_sites, n) == pytest.approx(u, abs=1e-14)
+    # <E^2> - <E>^2 is of order N^2 and cancels to N / beta^2
+    assert chains.on_ring_specific_heat(beta, n_sites, n) == pytest.approx(c, rel=1e-5)
+
+
 def test_potts_enumeration_consistency():
     lat = square(3)
     jd = enumeration.potts_joint_dos(lat, 2)
