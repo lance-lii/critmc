@@ -70,6 +70,18 @@ def test_ising_in_a_field(updates):
     assert_consistent(ts["m"], float(np.sum(w * m)) / lat.n_sites)
 
 
+@pytest.mark.parametrize("beta", [-0.3, float("nan"), float("inf")])
+@pytest.mark.parametrize("updates", ["metropolis", "heatbath", "wolff", "sw"])
+def test_beta_must_be_finite_and_not_negative(updates, beta):
+    """Regression: these ran without an error, most of them with wrong averages.
+
+    At beta = -0.3 the exact <E> of the 3 x 3 torus is +3.965; Swendsen-Wang gave
+    0.00 and sequential Metropolis never left the energy of its initial state.
+    """
+    with pytest.raises(ValueError, match="beta must be finite and non-negative"):
+        Simulation(Ising(square(3)), beta, updates, seed=1)
+
+
 def test_cluster_updates_reject_fields():
     with pytest.raises(ValueError):
         Simulation(Ising(square(4), h=0.1), 0.4, "wolff")

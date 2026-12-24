@@ -19,6 +19,7 @@ size is tuned towards 50 % acceptance.  Tuning only happens during
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -139,7 +140,7 @@ class Simulation:
     model:
         The spin model (e.g. ``Ising(square(32))``).
     beta:
-        Inverse temperature.
+        Inverse temperature, finite and ``>= 0``.
     updates:
         Update schedule applied once per measurement (see module docstring).
     seed:
@@ -164,6 +165,10 @@ class Simulation:
         model.check_updates([name for name, _ in rows])
         self.model = model
         self.beta = float(beta)
+        if not (math.isfinite(self.beta) and self.beta >= 0.0):
+            # Metropolis takes dE <= 0 as downhill and the cluster moves use
+            # p = 1 - exp(-beta J) as a probability; both are wrong for beta < 0
+            raise ValueError(f"beta must be finite and non-negative, got {beta}")
         self.updates = updates
         self.seed = seed if isinstance(seed, (int, np.integer)) else None
         self.rng = make_rng(seed)
