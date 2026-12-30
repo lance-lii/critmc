@@ -73,13 +73,14 @@ class EnergyLevels:
 
     def window(self, e_min: float | None, e_max: float | None) -> tuple[int, int]:
         """Level range covering per-site energies ``[e_min, e_max]`` (``None`` = open)."""
-        n = self.n_sites
-        lo = 0 if e_min is None else max(0, int(np.ceil(self._fractional(e_min * n))))
-        hi = (
-            self.size - 1
-            if e_max is None
-            else min(self.size - 1, int(np.floor(self._fractional(e_max * n))))
-        )
+        lo, hi = 0, self.size - 1
+        # the tolerance keeps a level that rounding puts just outside an edge
+        if e_min is not None:
+            x = self._fractional(e_min * self.n_sites)
+            lo = max(lo, int(np.ceil(x - 1e-9 * max(1.0, abs(x)))))
+        if e_max is not None:
+            x = self._fractional(e_max * self.n_sites)
+            hi = min(hi, int(np.floor(x + 1e-9 * max(1.0, abs(x)))))
         if lo >= hi:
             raise ValueError("empty energy window")
         return lo, hi
@@ -104,15 +105,49 @@ def _walk_into_window(
     lo: int,
     hi: int,
     rng: np.random.Generator,
+) -> int:
+    """Greedy random walk until the configuration's level lies inside ``[lo, hi]``.
+
+    A walk down in energy can end in stripes or domains above the window.  It
+    then starts again from the ordered state and climbs into the window.
+    """
+    idx = _greedy_walk(model, state, levels, lo, hi, rng)
+    if idx > hi:
+        state[:] = model.initial_state("ordered", rng)
+        idx = _greedy_walk(model, state, levels, lo, hi, rng)
+    if not lo <= idx <= hi:
+        raise RuntimeError("could not reach the energy window")
+    return idx
+
+
+def _greedy_walk(
+    model: Model,
+    state: np.ndarray,
+    levels: EnergyLevels,
+    lo: int,
+    hi: int,
+    rng: np.random.Generator,
     max_steps: int = 10**7,
 ) -> int:
-    """Greedy random walk until the configuration's level lies inside ``[lo, hi]``."""
+    """Walk towards ``[lo, hi]`` and return the last level, inside the window or not.
+
+    The walk gives up after ``max_steps``, or when it has found no new lowest
+    level above the window for ``10 N`` sweeps.  Domains relax in about ``N``
+    sweeps, so a walk that is still on its way down is not cut short.
+    """
     nbr = model.lattice.nbr
     idx = _current_level(model, state, levels)
     n = model.n_sites
-    for _ in range(max_steps):
+    lowest, since = levels.size, 0
+    for step in range(max_steps):
         if lo <= idx <= hi:
-            return idx
+            break
+        if idx < lo:
+            lowest, since = levels.size, step
+        elif idx < lowest:
+            lowest, since = idx, step
+        elif step - since > 10 * n * n:
+            break
         i = int(rng.integers(n))
         if levels.kind == "ising":
             new = idx + int(state[i] * state[nbr[i]].sum()) // 2
@@ -126,7 +161,7 @@ def _walk_into_window(
         if (idx < lo and new >= idx) or (idx > hi and new <= idx):
             state[i] = new_val
             idx = new
-    raise RuntimeError("could not reach the energy window")
+    return idx
 
 
 @dataclass
@@ -255,8 +290,13 @@ class WangLandau:
     ) -> WLResult:
         """Iterate until ``ln f < ln_f_final``.
 
-        ``checkpoints`` is an increasing sequence of trial counts at which a
-        copy of ``ln g`` is stored (used to study convergence).
+        The flatness of the histogram and the end of the run (``ln_f_final``,
+        ``max_trials``) are tested every ``check_sweeps`` sweeps.
+
+        ``checkpoints`` is an increasing sequence of trial counts (at least 1)
+        at which a copy of ``ln g`` is stored (used to study convergence).  They
+        do not change the run.  Levels not visited by then are still 0 in the
+        copy, and checkpoints beyond the end of the run store its final state.
         """
         size = self.levels.size
         ln_g = np.zeros(size)
@@ -265,6 +305,8 @@ class WangLandau:
         cps = (
             list(np.asarray(sorted(checkpoints), dtype=np.int64)) if checkpoints is not None else []
         )
+        if cps and cps[0] < 1:
+            raise ValueError("checkpoints must be at least 1 trial")
         saved: list[tuple[int, float, np.ndarray]] = []
         stages: list[dict] = []
         n = self.model.n_sites
@@ -273,19 +315,20 @@ class WangLandau:
         mode_1t = False
         n_levels = 0
         t = 0
+        next_check = check_moves
         t_start = time.perf_counter()
         while True:
-            block = check_moves
-            if cps and cps[0] - t < block:
-                block = int(cps[0] - t)
-            if block > 0:
-                self.idx = self._kernel(ln_g, hist, ln_f, block, t, n_levels, mode_1t)
-                t += block
+            block = (min(next_check, int(cps[0])) if cps else next_check) - t
+            self.idx = self._kernel(ln_g, hist, ln_f, block, t, n_levels, mode_1t)
+            t += block
             seen |= hist > 0
             if mode_1t:
                 ln_f = n_levels / t
             while cps and cps[0] <= t:
                 saved.append((int(cps.pop(0)), float(ln_f), ln_g.copy()))
+            if t < next_check:  # only a checkpoint: no flatness test, no end of the run
+                continue
+            next_check += check_moves
             if not mode_1t:
                 h = hist[seen]
                 ok = (
@@ -462,6 +505,9 @@ class Multicanonical:
     exceed that of every visited level and hold the walk there.  A bare array
     is taken as it stands, so mark such levels with ``-inf`` (as
     :meth:`WLResult.normalized` does) before passing one.
+
+    ``e_window`` defaults to the window of a :class:`WLResult`, and to all
+    levels for a bare array.  The walk starts on an allowed level.
     """
 
     def __init__(
@@ -474,15 +520,19 @@ class Multicanonical:
     ):
         self.model = model
         self.levels = EnergyLevels.of(model)
+        window = (0, self.levels.size - 1)
         if isinstance(ln_g, WLResult):
+            window = ln_g.window
             ln_g = np.where(ln_g.visited, ln_g.ln_g, -np.inf)
         if len(ln_g) != self.levels.size:
             raise ValueError("ln_g does not match the model's energy levels")
-        self.window = self.levels.window(*e_window) if e_window else (0, self.levels.size - 1)
+        self.window = self.levels.window(*e_window) if e_window else window
         lo, hi = self.window
         ln_g = np.asarray(ln_g, dtype=np.float64).copy()
         inside = ln_g[lo : hi + 1]
         finite = np.isfinite(inside)
+        if not finite.any():
+            raise ValueError("ln_g has no allowed level in the energy window")
         if not finite.all():
             # never-visited levels inside the window (e.g. forbidden energies): forbid them
             inside[~finite] = np.inf
@@ -491,6 +541,10 @@ class Multicanonical:
         self.rng = make_rng(seed)
         self.state = model.initial_state("random", self.rng)
         self.idx = _walk_into_window(model, self.state, self.levels, lo, hi, self.rng)
+        if not finite[self.idx - lo]:  # go on to the nearest allowed level
+            allowed = lo + np.flatnonzero(finite)
+            goal = int(allowed[np.argmin(np.abs(allowed - self.idx))])
+            self.idx = _walk_into_window(model, self.state, self.levels, goal, goal, self.rng)
         self.hist = np.zeros(self.levels.size, dtype=np.int64)
 
     def run(self, n_meas: int, sweeps_per_meas: int = 1, n_therm: int = 0) -> MucaResult:
