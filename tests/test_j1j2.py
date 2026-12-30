@@ -313,6 +313,17 @@ def test_spec_round_trip_and_runner(tmp_path):
     assert loaded.meta["g"] == 0.56 and loaded.meta["n_bonds2"] == 72
 
 
+@pytest.mark.parametrize("shape", [[4, 8], [8, 4], [8, 8], [4], [4, 4, 4], []])
+def test_a_spec_with_a_shape_other_than_L_by_L_is_refused(shape):
+    with pytest.raises(ValueError, match="L x L"):
+        build_model({**J1J2(4, 0.56).spec(), "shape": shape})
+
+
+def test_a_spec_may_state_the_L_by_L_shape():
+    model = build_model({**J1J2(4, 0.56).spec(), "shape": [4, 4]})
+    assert model.lattice.shape == (4, 4)
+
+
 def test_chain_continues_from_a_saved_state():
     """Restarting from a saved state and random stream continues the very same chain."""
     model = J1J2(6, 0.7)

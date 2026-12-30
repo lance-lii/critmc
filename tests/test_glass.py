@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from critmc import chain, cubic, square
+from critmc import chain, cubic, square, triangular
 from critmc.exact.enumeration import ea_energies
 from critmc.glass import (
     DisorderAverage,
@@ -10,6 +10,7 @@ from critmc.glass import (
     feedback_temperatures,
     geometric_temperatures,
 )
+from critmc.kernels import glass as kg
 
 
 @pytest.fixture(scope="module")
@@ -108,6 +109,39 @@ def test_gaussian_identity_and_disorder_average():
     assert g[-1] > g[0]  # temperatures run hot -> cold; g grows towards low T
     assert np.all(dg >= 0)
     assert np.all(obs["xi_L"][0] >= 0)
+
+
+@pytest.mark.parametrize(
+    "lat, k_min",
+    [
+        (square(12), 2 * np.pi / 12),
+        (cubic(6), 2 * np.pi / 6),
+        (triangular(12), 4 * np.pi / (np.sqrt(3) * 12)),
+    ],
+    ids=["square", "cubic", "triangular"],
+)
+def test_correlation_length_uses_the_smallest_wave_vector_of_the_lattice(lat, k_min):
+    # overlaps with chi(0) / chi(k) = 1 + xi^2 (2 sin(k/2))^2 and a known xi
+    xi = np.array([3.0, 0.7])
+    run = ParallelTempering(EdwardsAnderson(lat, seed=1), [2.0, 1.0], seed=2).run(1)
+    run.acc[-1, :, kg.OBS_COUNT] = 1.0
+    run.acc[-1, :, kg.OBS_Q2] = 0.5
+    run.acc[-1, :, kg.OBS_QK2] = 0.5 / (1.0 + (xi * 2 * np.sin(k_min / 2)) ** 2)
+    obs = DisorderAverage([run, run], L=lat.L).observables(n_boot=5)
+    np.testing.assert_allclose(obs["xi_L"][0] * lat.L, xi, rtol=1e-12)
+
+
+@pytest.mark.parametrize("lat", [square(4, 8), triangular(4, 6)], ids=repr)
+def test_no_correlation_length_when_the_directions_differ(lat):
+    # qk2 averages over directions with different |k_min|; everything else is well defined
+    temps = [2.0, 1.4, 1.0]
+    runs = [ParallelTempering(EdwardsAnderson(lat, seed=s), temps, seed=s).run(8) for s in range(4)]
+    obs = DisorderAverage(runs, L=lat.L).observables(n_boot=10)
+    xi, xi_error = obs.pop("xi_L")
+    assert np.all(np.isnan(xi)) and np.all(np.isnan(xi_error))
+    assert set(obs) == {"e", "ql", "g", "chi_sg"}
+    for value, error in obs.values():
+        assert np.all(np.isfinite(value)) and np.all(np.isfinite(error))
 
 
 def test_feedback_temperatures_keep_endpoints():

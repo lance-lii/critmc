@@ -10,7 +10,11 @@ Disorder-averaged observables (square brackets ``[.]``):
 * Binder ratio ``g = (3 - [<q^4>] / [<q^2>]^2) / 2``;
 * spin-glass susceptibility ``chi_SG(k) = N [<|q(k)|^2>]``;
 * finite-size correlation length
-  ``xi_L = sqrt(chi_SG(0) / chi_SG(k_min) - 1) / (2 sin(k_min / 2))``.
+  ``xi_L = sqrt(chi_SG(0) / chi_SG(k_min) - 1) / (2 sin(k_min / 2))``, with
+  ``k_min = 2 pi / L`` on hypercubic and ``4 pi / (sqrt(3) L)`` on triangular
+  lattices.  ``chi_SG(k_min)`` is averaged over the lattice directions, so
+  ``xi_L`` is defined only if ``k_min`` has the same length in all of them; on a
+  lattice whose extents differ it is ``nan``.
 
 ``g`` and ``xi_L / L`` are dimensionless, so curves for different ``L``
 cross at ``T_c``.
@@ -108,6 +112,8 @@ class TemperingRun:
     trips: np.ndarray
     wall_time: float = 0.0
     meta: dict = field(default_factory=dict)
+    # |k_min| of qk2; nan if it differs between directions, None for 2 pi / L
+    k_min: float | None = None
 
     def bin_means(self) -> dict[str, np.ndarray]:
         """Thermal averages per logarithmic bin, shape ``(bins, temperatures)``."""
@@ -159,6 +165,9 @@ class ParallelTempering:
         self.perm = np.tile(np.arange(m, dtype=np.int64), (2, 1))
         self.labels = np.zeros((2, m), dtype=np.int64)
         kvec = np.array([lat.kmin(a) for a in range(lat.dim)])
+        lengths = np.linalg.norm(kvec, axis=1)
+        same = np.allclose(lengths, lengths[0], rtol=1e-12, atol=0.0)
+        self.k_min = float(lengths[0]) if same else np.nan
         phase = lat.positions @ kvec.T  # (N, dim)
         self.cos_phase = np.ascontiguousarray(np.cos(phase).T)
         self.sin_phase = np.ascontiguousarray(np.sin(phase).T)
@@ -208,6 +217,7 @@ class ParallelTempering:
             trips,
             time.perf_counter() - t0,
             {"n_bins": n_bins, "sweeps_per_step": self.sweeps_per_step},
+            self.k_min,
         )
 
 
@@ -256,17 +266,21 @@ class DisorderAverage:
         self.temperatures = runs[0].temperatures
         self.n_sites = runs[0].n_sites
         self.z = runs[0].z
+        self.k_min = runs[0].k_min
         eq = [r.equilibrium() for r in runs]
         self.samples = {k: np.array([e[k] for e in eq]) for k in eq[0]}  # (samples, temps)
 
     @staticmethod
-    def _observables(s: dict[str, np.ndarray], n_sites: int, L: int) -> dict[str, np.ndarray]:
+    def _observables(
+        s: dict[str, np.ndarray], n_sites: int, L: int, k_min: float | None = None
+    ) -> dict[str, np.ndarray]:
         q2 = s["q2"].mean(axis=0)
         q4 = s["q4"].mean(axis=0)
         qk2 = s["qk2"].mean(axis=0)
-        kmin = 2.0 * np.pi / L
+        if k_min is None:
+            k_min = 2.0 * np.pi / L
         with np.errstate(invalid="ignore"):
-            xi = np.sqrt(np.clip(q2 / qk2 - 1.0, 0.0, None)) / (2.0 * np.sin(kmin / 2.0))
+            xi = np.sqrt(np.clip(q2 / qk2 - 1.0, 0.0, None)) / (2.0 * np.sin(k_min / 2.0))
         return {
             "e": s["e"].mean(axis=0),
             "ql": s["ql"].mean(axis=0),
@@ -280,13 +294,13 @@ class DisorderAverage:
     ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         """Disorder averages with bootstrap errors (resampling disorder realisations)."""
         rng = make_rng(seed)
-        full = self._observables(self.samples, self.n_sites, self.L)
+        full = self._observables(self.samples, self.n_sites, self.L, self.k_min)
         n = len(self.runs)
         boots = {k: [] for k in full}
         for _ in range(n_boot):
             idx = rng.integers(0, n, size=n)
             b = self._observables(
-                {k: v[idx] for k, v in self.samples.items()}, self.n_sites, self.L
+                {k: v[idx] for k, v in self.samples.items()}, self.n_sites, self.L, self.k_min
             )
             for k in full:
                 boots[k].append(b[k])

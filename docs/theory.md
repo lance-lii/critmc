@@ -412,12 +412,16 @@ With two replica sets $a, b$ at each temperature:
 $q = N^{-1}\sum_i s^a_is^b_i$, the link overlap
 $q_l = N_b^{-1}\sum_{\langle ij\rangle} s^a_is^a_js^b_is^b_j$, and the Fourier overlap
 $q(\mathbf k) = N^{-1}\sum_i s^a_is^b_ie^{i\mathbf k\cdot\mathbf r_i}$ at
-$\mathbf k_\text{min} = 2\pi/L$ (averaged over directions). Disorder averages
+the smallest wave vector $\mathbf k_\text{min}$ (averaged over directions), with
+$k_\text{min} = |\mathbf k_\text{min}| = 2\pi/L$ on hypercubic and
+$4\pi/(\sqrt3 L)$ on triangular lattices. Disorder averages
 $[\cdot]$ give
 $$ g = \tfrac12\left(3 - \frac{[\langle q^4\rangle]}{[\langle q^2\rangle]^2}\right),\qquad
 \chi_{SG}(\mathbf k) = N[\langle|q(\mathbf k)|^2\rangle],\qquad
 \xi_L = \frac{1}{2\sin(k_\text{min}/2)}\sqrt{\frac{\chi_{SG}(0)}{\chi_{SG}(\mathbf k_\text{min})} - 1}. $$
-Both $g$ and $\xi_L/L$ are dimensionless and cross at $T_c$.
+Both $g$ and $\xi_L/L$ are dimensionless and cross at $T_c$. On a lattice whose
+extents differ, $k_\text{min}$ depends on the direction and `DisorderAverage`
+returns `nan` for $\xi_L/L$; the other observables are not affected.
 
 **Equilibration identity.** For Gaussian couplings, integration by parts
 ($[Jf(J)] = [f'(J)]$) applied to each bond gives
