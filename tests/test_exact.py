@@ -54,6 +54,34 @@ def test_onsager_thermodynamic_consistency():
     assert onsager.T_C == pytest.approx(2.269185314213022)
 
 
+def _onsager_mp(T):
+    """Energy and specific heat of Onsager's solution at the float ``T``, to 40 digits."""
+    with mp.workdps(60):
+
+        def u(k):
+            t = mp.tanh(2 * k)
+            a = 2 * t * t - 1
+            return -(1 + 2 / mp.pi * a * mp.ellipk(1 - a * a)) / t
+
+        k = 1 / mp.mpf(float(T))
+        return float(u(k)), float(-(k**2) * mp.diff(u, k, h=mp.mpf(10) ** -25))
+
+
+@pytest.mark.parametrize("dt", [1e-13, 1e-10, 1e-8, 1e-6, 1e-4])
+def test_onsager_close_to_the_critical_point(dt):
+    for T in (onsager.T_C - dt, onsager.T_C + dt):
+        u, c = _onsager_mp(T)
+        assert onsager.energy(T) == pytest.approx(u, abs=1e-14)
+        # the log is as sharp as T - T_c is in double precision
+        assert onsager.specific_heat(T) == pytest.approx(c, rel=1e-16 / dt + 1e-13)
+
+
+def test_onsager_specific_heat_at_the_critical_point_is_not_nan():
+    c = onsager.specific_heat(np.array([1.0, onsager.T_C, 5.0]))
+    assert not np.isnan(c).any()
+    assert c[1] > 15
+
+
 def test_exact_dos_small_lattice_matches_enumeration():
     d = dos.ising_dos(4)
     jd = enumeration.ising_joint_dos(square(4))
@@ -72,6 +100,19 @@ def test_exact_dos_reproduces_kaufman(L):
     assert np.allclose(c["u"], th["u"], atol=1e-12)
     assert np.allclose(c["c"], th["c"], atol=1e-10)
     assert np.allclose(c["lnZ"], th["lnZ"], atol=1e-10)
+
+
+@pytest.mark.parametrize("L", [8, 32])
+@pytest.mark.parametrize("beta", [0.44, 1.0, 3.0, 5.0])
+def test_exact_dos_specific_heat_at_low_temperature(L, beta):
+    d = dos.ising_dos(L)
+    with mp.workdps(50):
+        w = [g * mp.exp(-4 * j * mp.mpf(beta)) for j, g in enumerate(d.g)]
+        z = mp.fsum(w)
+        mean = mp.fsum(4 * j * x for j, x in enumerate(w)) / z
+        var = mp.fsum((4 * j - mean) ** 2 * x for j, x in enumerate(w)) / z
+        ref = float(mp.mpf(beta) ** 2 * var / L**2)
+    assert d.canonical(beta)["c"][0] == pytest.approx(ref, rel=1e-6)
 
 
 def test_exact_dos_rectangular_and_cache(tmp_path):
@@ -189,6 +230,73 @@ def test_on_chain_limits():
     b, h = 0.9, 1e-5
     du = (chains.on_ring_energy(b + h, 6, 3) - chains.on_ring_energy(b - h, 6, 3)) / (2 * h)
     assert -(b**2) * du == pytest.approx(chains.on_ring_specific_heat(b, 6, 3), rel=1e-6)
+
+
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 100])
+def test_on_ring_at_small_beta(n, n_sites):
+    """``u = -beta / n`` and ``c = beta^2 / n`` to leading order, exactly 0 at ``beta = 0``."""
+    assert chains.on_ring_energy(0.0, n_sites, n) == 0.0
+    assert chains.on_ring_specific_heat(0.0, n_sites, n) == 0.0
+    for b in (1e-12, 1e-5, 1e-4, -1e-4):
+        assert chains.on_ring_energy(b, n_sites, n) == pytest.approx(-b / n, rel=1e-3)
+        assert chains.on_ring_specific_heat(b, n_sites, n) == pytest.approx(b * b / n, rel=1e-3)
+
+
+def _on_ring_mp(beta, n_sites, n, dps=40):
+    """Energy and specific heat from the same sums in ``dps`` digits with three times the
+    orders they need."""
+    with mp.workdps(dps):
+        b = mp.mpf(abs(beta))
+        sign = 1 if beta > 0 else -1
+        shift = mp.mpf(n - 2) / 2
+        top = 60 + int(30 * np.sqrt(abs(beta) / n_sites))
+        # b^-shift I_{l+shift}(b), whose derivatives follow from I' = I_{+1} + (order / b) I
+        bes = [mp.besseli(l + shift, b) * mp.exp(-b) for l in range(top + 3)]
+        z = first = second = mp.mpf(0)
+        for l in range(top):
+            i0, i1, i2 = bes[l : l + 3]
+            d1 = i1 + l * i0 / b
+            d2 = i2 + (2 * l + 1) * i1 / b + l * (l - 1) * i0 / b**2
+            # lambda_l(-b) = (-1)^l lambda_l(b)
+            deg = (2 * l + 1 if n == 3 else (1 if l == 0 else 2)) * sign ** (l * n_sites)
+            z += deg * i0**n_sites
+            first += sign * deg * n_sites * i0 ** (n_sites - 1) * d1
+            second += deg * n_sites * i0 ** (n_sites - 2) * ((n_sites - 1) * d1**2 + i0 * d2)
+        u = float(-first / z / n_sites)
+        c = float(b**2 * (second / z - (first / z) ** 2) / n_sites)
+    return u, c
+
+
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 100])
+@pytest.mark.parametrize("beta", [300.0, 800.0, 3000.0])
+def test_on_ring_at_large_beta(n, n_sites, beta):
+    u, c = _on_ring_mp(beta, n_sites, n)
+    assert chains.on_ring_energy(beta, n_sites, n) == pytest.approx(u, abs=1e-14)
+    # <E^2> - <E>^2 is of order N^2 and cancels to N / beta^2
+    assert chains.on_ring_specific_heat(beta, n_sites, n) == pytest.approx(c, rel=1e-5)
+
+
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n_sites", [3, 4, 5, 7, 21, 100])
+def test_on_ring_at_negative_beta_is_accurate_or_refused(n, n_sites):
+    """The eigenvalue sum of an odd ring alternates in sign and ends up all rounding error."""
+    refused = {chains.on_ring_energy: [], chains.on_ring_specific_heat: []}
+    betas = [-1.0, -5.0, -10.0, -12.0, -15.0, -20.0, -25.0, -30.0, -40.0, -50.0, -100.0, -800.0]
+    for beta in betas:
+        for f, ref in zip(refused, _on_ring_mp(beta, n_sites, n, dps=100), strict=True):
+            try:
+                value = f(beta, n_sites, n)
+            except ValueError as e:
+                assert "cancels" in str(e)
+                refused[f].append(beta)
+            else:
+                assert value == pytest.approx(ref, rel=1e-5)
+    for bad in refused.values():
+        # refused from some beta downwards, and never for an even ring
+        assert bad == (betas[len(betas) - len(bad) :] if n_sites % 2 else [])
+        assert -10.0 not in bad
 
 
 def test_potts_enumeration_consistency():

@@ -49,40 +49,41 @@ def free_energy(T):
     return out if np.ndim(T) else float(out[0])
 
 
+def _elliptic(beta):
+    """``K(kappa)``, ``E(kappa)`` and ``a K(kappa)`` with ``a = 2 tanh^2 2K - 1``.
+
+    ``1 - kappa^2 = a^2`` vanishes at ``K_c``, where ``K(kappa)`` diverges.  It is
+    formed from ``a`` because ``1 - kappa^2`` itself cancels; ``a K(kappa) -> 0``.
+    """
+    t, sech = np.tanh(2.0 * beta), 1.0 / np.cosh(2.0 * beta)
+    a = (t - sech) * (t + sech)
+    k1 = special.ellipkm1(a * a)
+    with np.errstate(invalid="ignore"):
+        ak1 = np.where(a == 0.0, 0.0, a * k1)
+    return k1, special.ellipe(1.0 - a * a), ak1
+
+
 def energy(T):
     """Internal energy per site ``u = -coth 2K [1 + (2/pi)(2 tanh^2 2K - 1) K(kappa)]``."""
     beta = _as_beta(T)
-    t2 = np.tanh(2.0 * beta) ** 2
-    kappa2 = (2.0 * np.sinh(2.0 * beta) / np.cosh(2.0 * beta) ** 2) ** 2
-    with np.errstate(divide="ignore", invalid="ignore"):
-        ell = special.ellipk(kappa2)
-        term = np.where(np.isclose(kappa2, 1.0, rtol=0, atol=1e-15), 0.0, (2 * t2 - 1) * ell)
-    return -1.0 / np.tanh(2.0 * beta) * (1.0 + 2.0 / np.pi * term)
+    _, _, ak1 = _elliptic(beta)
+    return -1.0 / np.tanh(2.0 * beta) * (1.0 + 2.0 / np.pi * ak1)
 
 
 def specific_heat(T):
     """Specific heat per site ``c = -K^2 du/dK``; diverges logarithmically at ``T_C``.
 
-    Obtained by differentiating :func:`energy` analytically, using
-    ``dK(k)/dk = E(k) / (k (1 - k^2)) - K(k) / k`` for the complete elliptic
-    integrals of modulus ``kappa = 2 sinh 2K / cosh^2 2K``.
+    Obtained by differentiating :func:`energy` analytically, which gives
+    ``c = (4/pi) (K coth 2K)^2 {K(kappa) - E(kappa) - sech^2 2K [pi/2
+    + (2 tanh^2 2K - 1) K(kappa)]}`` with the complete elliptic integrals of modulus
+    ``kappa = 2 sinh 2K / cosh^2 2K``.  At the float ``T_C`` the result is large or
+    ``inf``, set by the rounding of ``T_C``.
     """
     beta = _as_beta(T)
-    s = np.sinh(2.0 * beta)
-    ch = np.cosh(2.0 * beta)
-    t = s / ch
-    a = 2.0 * t * t - 1.0
-    kappa = 2.0 * s / ch**2
-    with np.errstate(divide="ignore", invalid="ignore"):
-        k1 = special.ellipk(kappa**2)
-        e1 = special.ellipe(kappa**2)
-        # a * dK/dkappa * dkappa/dK; the 0 * inf at T_c is resolved by the limit a -> 0
-        dk1 = e1 / (kappa * (1.0 - kappa**2)) - k1 / kappa
-        dkappa = 4.0 * (1.0 - s * s) / ch**3
-        a_dk = np.where(np.isclose(a, 0.0, atol=1e-13), 0.0, a * dk1 * dkappa)
-        d = -2.0 / s**2 * a * k1 + (ch / s) * 8.0 * t * (1.0 - t * t) * k1 + (ch / s) * a_dk
-        du = 2.0 / s**2 - 2.0 / np.pi * d
-    return -(beta**2) * du
+    k1, e1, ak1 = _elliptic(beta)
+    sech2 = np.cosh(2.0 * beta) ** -2
+    bracket = k1 - e1 - sech2 * (np.pi / 2.0 + ak1)
+    return 4.0 / np.pi * (beta / np.tanh(2.0 * beta)) ** 2 * bracket
 
 
 def magnetization(T):

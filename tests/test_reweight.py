@@ -52,6 +52,20 @@ def test_canonical_observables_at_beta0_are_plain_averages():
     assert obs["c"] == pytest.approx(0.09 * e.var() / 64)
 
 
+def test_specific_heat_of_a_nearly_frozen_run():
+    """One excited sample in a million-site ground state: the variance is a tiny
+    difference of two huge numbers."""
+    n_sites, n = 10**6, 1000
+    e = np.full(n, -2.0 * n_sites)
+    e[7] += 8.0
+    ref = 64.0 * (1 / n) * (1 - 1 / n) / n_sites
+    m = np.ones(n)
+    c = canonical_observables(e, m, m, m, 1.0, 1.0, n_sites)["c"]
+    assert c == pytest.approx(ref, rel=1e-6)
+    mh = MultiHistogram([e], [1.0])
+    assert mh.canonical(1.0, n_sites)["c"][0] == pytest.approx(ref, rel=1e-6)
+
+
 def test_kish_ess():
     assert kish_ess(np.zeros(100)) == pytest.approx(100)
     assert kish_ess(np.array([0.0, -np.inf, -np.inf])) == pytest.approx(1)
